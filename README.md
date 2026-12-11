@@ -9,6 +9,26 @@ En un circuito de arenas donde el Pulso convierte la voluntad en energía, cuatr
 Descarga la versión portátil desde **Releases**. Descomprime completamente la carpeta del ZIP y ejecuta **LPG.exe**. Conserva `_internal` junto al ejecutable. No necesitas instalar Python ni descargar nada adicional para jugar.
 El ejecutable no dispone de firma digital de editor; la publicación incluye un SHA-256 para comprobar la integridad.
 
+## Novedades 0.4.0 — Identidades del Pulso
+
+Los cuatro personajes ahora tienen proporciones, rostros, indumentaria y animaciones faciales propias. Zaira e Iria tienen una silueta atlética femenina; Bront y Nox, dos siluetas masculinas diferentes (robusta y esbelta). Bront conserva su yelmo abierto y Nox su máscara parcial; sus caras se ven durante el combate y en los retratos.
+
+- Rasgos y equipamiento personales: Zaira (chaqueta técnica y trenza de cable), Bront (armadura de forja, barba y cicatriz), Nox (capucha, máscara partida y abrigo funerario), Iria (armadura ceremonial, tocado solar y tabardos).
+- Expresiones en reposo, guardia, ataques, daño y derrota, parpadeo y retratos animados al hablar. El vencedor muestra satisfacción en el diálogo final.
+- Cuatro **nuevas canciones instrumentales originales** con riffs, motivos, ritmos, melodías y arreglos independientes, más las cuatro pistas de menú/arenas anteriores. Audio estéreo.
+
+| Luchador | Tema | Estilo |
+| --- | --- | --- |
+| Zaira Volt | Sobrecarga | Speed metal · 184 BPM |
+| Bront Ferrum | El corazón del yunque | Groove metal · 112 BPM |
+| Nox Vela | Réquiem sin luna | Doom / gothic metal · 130 BPM |
+| Iria Prisma | La última aurora | Power metal · 158 BPM |
+
+Al desplazarte por la selección de personajes se escucha la canción del luchador resaltado; al elegir arena se conserva su música. En el combate se alternan las canciones del rival (rondas impares) y del jugador 1 (rondas pares); la victoria queda acompañada por el tema del ganador. M sigue silenciando música y efectos.
+Las pistas se generan localmente en la compilación, sin canciones de terceros ni conexión durante el juego.
+
+No se han modificado los valores, hitboxes, controles, ataques, dificultad, diálogos ni lore de la versión anterior.
+
 ## Novedades 0.3.0 — La Fractura
 
 - Cuatro combatientes de anatomía más alta y estilizada, piernas largas articuladas, poses de guardia, marcha, salto, barrido, patada, ataque ascendente y técnica definitiva; estelas, chispas y efectos propios de cada personaje.
@@ -89,3 +109,4 @@ python run.py --self-test
 GitHub Actions compila y ejecuta el juego empaquetado con un display virtual, recorre los menús, dibuja las arenas y verifica el combate antes de publicar. El código no usa servicios de red ni incluye telemetría. El multijugador es local, no en línea.
 
 **Nah086 · LPG 0.3.0**
+

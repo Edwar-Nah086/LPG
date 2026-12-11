@@ -3,6 +3,7 @@ import math
 import random
 import pygame
 from .combat import WIDTH, HEIGHT, FLOOR, FIGHTERS
+from .character_art import PROFILES, PERSONAL_EXPRESSIONS, expression_for, draw_head
 
 SPRITE_W, SPRITE_H, ANCHOR_X, ANCHOR_Y = 340, 280, 170, 246
 
@@ -147,10 +148,11 @@ def segment(s,a,b,w1,w2,color,light, outline=True):
     poly(s,pts,color,width=2 if outline else 0)
     pygame.draw.line(s,light,pts[0],pts[1],2)
 
-def fighter_surface(f, tick=0, scale=1.0):
+def fighter_surface(f, tick=0, scale=1.0, expression=None, render_head=True):
     """Paint an articulated original fighter; motion uses distinct combat poses."""
     spec=f.spec; c=spec.color; light=spec.light_color; dark=spec.dark_color; skin=spec.skin
     body=spec.build
+    sw,chest,waist,hips,thigh,forearm,calf,neck=PROFILES[spec.key]
     spr=pygame.Surface((SPRITE_W,SPRITE_H),pygame.SRCALPHA)
     cx,cy=ANCHOR_X,ANCHOR_Y
     age=tick
@@ -159,14 +161,14 @@ def fighter_surface(f, tick=0, scale=1.0):
     stride=math.sin(age*.32)*24 if state=="walk" else 0
     lean={"volt":5,"iron":2,"shade":-4,"prism":1}[spec.key]
     crouch=math.sin(age*.14)*2
-    hand_front=(34,-87+idle); hand_back=(-18,-104-idle)
-    foot_front=(24,0); foot_back=(-24,0)
+    hand_front=(38,-89+idle); hand_back=(-15,-107-idle)
+    foot_front=(27,0); foot_back=(-31,0)
     if spec.key=="iron":
-        hand_front=(34,-83+idle);hand_back=(-30,-87-idle);foot_back=(-29,0)
+        hand_front=(39,-85+idle);hand_back=(-35,-88-idle);foot_back=(-36,0);foot_front=(31,0)
     elif spec.key=="shade":
-        hand_front=(39,-94+idle);hand_back=(-32,-75-idle);foot_front=(29,0)
+        hand_front=(43,-98+idle);hand_back=(-33,-73-idle);foot_front=(33,0);foot_back=(-36,0)
     elif spec.key=="prism":
-        hand_front=(37,-102+idle);hand_back=(-24,-91-idle);foot_front=(27,0)
+        hand_front=(40,-105+idle);hand_back=(-27,-87-idle);foot_front=(32,0);foot_back=(-29,0)
     if state=="walk":
         crouch=abs(math.sin(age*.32))*4
         lean=10
@@ -224,8 +226,8 @@ def fighter_surface(f, tick=0, scale=1.0):
     head=(lean+2,-146+crouch+idle)
     # Stretch anatomy, not the bitmap: long legs and torso, smaller heads,
     # different silhouette ratios. Costume shapes follow the articulated joints.
-    leg_scale={"volt":1.34,"iron":1.40,"shade":1.44,"prism":1.38}[spec.key]
-    torso_scale={"volt":1.24,"iron":1.27,"shade":1.25,"prism":1.26}[spec.key]
+    leg_scale={"volt":1.40,"iron":1.42,"shade":1.50,"prism":1.43}[spec.key]
+    torso_scale={"volt":1.23,"iron":1.27,"shade":1.24,"prism":1.27}[spec.key]
     def pt(xy):
         x,y=xy
         yy=y*leg_scale if y>=-65 else -65*leg_scale+(y+65)*torso_scale
@@ -253,10 +255,6 @@ def fighter_surface(f, tick=0, scale=1.0):
     # Individual silhouettes: braided voltage courier, furnace armour, layered
     # funeral cloak, and ceremonial solar armour.
     if spec.key=="volt":
-        # An asymmetric cable-braid flutters behind the head.
-        x,y=head;tail=math.sin(age*.17)*8
-        poly(spr,[pt((x-12,y-6)),pt((x-31,y-5)),pt((x-41,y+18+tail)),pt((x-24,y+38+tail)),pt((x-22,y+15)),pt((x-9,y+9))],(24,39,68))
-        pygame.draw.lines(spr,light,False,[pt((x-25,y-2)),pt((x-34,y+16+tail)),pt((x-22,y+30+tail))],2)
         # Split-tail mechanic jacket, reflective piping.
         poly(spr,[pt((shoulder[0]-15,shoulder[1]+8)),pt((-31,-70)),pt((-42,-40)),pt((-13,-49)),pt((hip[0]-3,-58))],dark)
         pygame.draw.line(spr,c,pt((-30,-66)),pt((-39,-43)),3)
@@ -281,23 +279,24 @@ def fighter_surface(f, tick=0, scale=1.0):
         poly(spr,[pt((shoulder[0]-13,shoulder[1]-7)),pt((-42,-115)),pt((-60,-81+tail)),pt((-35,-89)),pt((shoulder[0]-3,shoulder[1]+5))],(192,93,43))
         pygame.draw.line(spr,(255,180,90),pt((-41,-108)),pt((-54,-84+tail)),2)
         # Radiant crown ring behind the head; original ceremonial insignia.
-        hx,hy=pt(head)
-        pygame.draw.circle(spr,shade(light,.67),(hx,hy-3),24,2)
+        hx,hy=pt(head);hy+=10
+        pygame.draw.circle(spr,shade(light,.67),(hx,hy-3),28,2)
         for n in range(6):
             angle=n*math.tau/6 + .14
-            a=(hx+math.cos(angle)*25,hy-3+math.sin(angle)*25)
-            b=(hx+math.cos(angle)*30,hy-3+math.sin(angle)*30)
+            a=(hx+math.cos(angle)*29,hy-3+math.sin(angle)*29)
+            b=(hx+math.cos(angle)*34,hy-3+math.sin(angle)*34)
             pygame.draw.line(spr,light,a,b,2)
         poly(spr,[pt((hip[0]-16,-65)),pt((hip[0]+11,-66)),pt((hip[0]+14,-33)),pt((hip[0]+2,-25)),pt((hip[0]-12,-35))],(225,205,152))
     # back leg and front leg, jointed for stance and kicks
     for i,foot in enumerate((foot_back,foot_front)):
         is_front=i==1
-        start=(hip[0]+(10 if is_front else -11)*body,hip[1]+2)
+        start=(hip[0]+(1 if is_front else -1)*hips*.68,hip[1]+2)
         knee=(start[0]*.48+foot[0]*.52+(-4 if is_front else 5), (start[1]+foot[1])*.53-3)
         ankle=(foot[0],foot[1]-9)
         upper=dark if not is_front else shade(dark,1.28)
-        segment(spr,pt(start),pt(knee),13*body,10*body,upper,shade(upper,1.38))
-        segment(spr,pt(knee),pt(ankle),10*body,8*body,shade(c,.56 if not is_front else .72),shade(light,.63))
+        segment(spr,pt(start),pt(knee),thigh,thigh*.66,upper,shade(upper,1.38))
+        pygame.draw.circle(spr,shade(upper,.85),pt(knee),max(3,round(calf*.87)))
+        segment(spr,pt(knee),pt(ankle),calf*1.16,calf*.88,shade(c,.56 if not is_front else .72),shade(light,.63))
         # asymmetric shin plates and strong sole
         poly(spr,[pt((knee[0]-6,knee[1]+1)),pt((knee[0]+6,knee[1])),pt((ankle[0]+7,ankle[1]-3)),pt((ankle[0]-5,ankle[1]-2))],shade(c,.82),width=1)
         poly(spr,[pt((foot[0]-9,foot[1]-11)),pt((foot[0]+7,foot[1]-11)),pt((foot[0]+15,foot[1]-3)),pt((foot[0]+13,foot[1]+1)),pt((foot[0]-10,foot[1]+1))],dark)
@@ -317,11 +316,12 @@ def fighter_surface(f, tick=0, scale=1.0):
             poly(spr,[pt((knee[0]-7,knee[1]-3)),pt((knee[0]+7,knee[1]-3)),pt((knee[0]+4,knee[1]+13)),pt((knee[0],knee[1]+17)),pt((knee[0]-5,knee[1]+12))],(211,194,137),width=1)
     # rear arm
     def arm(hand,back=False):
-        sx=shoulder[0]+(-15 if back else 16)*body;sy=shoulder[1]+4
+        sx=shoulder[0]+(-1 if back else 1)*sw*.8;sy=shoulder[1]+4
         elbow=((sx+hand[0])*.5+(-5 if back else 6),(sy+hand[1])*.5+8)
         armc=shade(c,.65 if back else 1.0)
-        segment(spr,pt((sx,sy)),pt(elbow),11*body,8*body,armc,shade(light,.7))
-        segment(spr,pt(elbow),pt(hand),9*body,7*body,dark,shade(c,1.2))
+        segment(spr,pt((sx,sy)),pt(elbow),forearm*1.45,forearm*.92,armc,shade(light,.7))
+        pygame.draw.circle(spr,shade(armc,.72),pt(elbow),max(3,round(forearm*.85)))
+        segment(spr,pt(elbow),pt(hand),forearm*1.14,forearm*.84,dark,shade(c,1.2))
         hx,hy=pt(hand)
         pygame.draw.rect(spr,(15,20,35),(hx-9,hy-8,18,16),border_radius=5)
         pygame.draw.rect(spr,skin if spec.key=="volt" else c,(hx-7,hy-6,14,12),border_radius=4)
@@ -339,14 +339,47 @@ def fighter_surface(f, tick=0, scale=1.0):
         else:
             pygame.draw.circle(spr,light,(hx,hy),7,2)
     arm(hand_back,True)
-    # costume chest, chest and waist gradients
-    torso_pts=[pt((shoulder[0]-19*body,shoulder[1]-1)),pt((shoulder[0]+19*body,shoulder[1]-1)),
-               pt((hip[0]+15*body,hip[1]+3)),pt((hip[0]-15*body,hip[1]+3))]
+    # Tailored anatomy: distinct shoulder, waist, ribcage and hip ratios.
+    sx,sy=shoulder; hx0,hy0=hip
+    def torso_point(width, fraction):
+        return pt((sx+(hx0-sx)*fraction+width,sy+(hy0-sy)*fraction))
+    torso_pts=[torso_point(-sw,0),torso_point(sw,0),
+               torso_point(chest,.33),torso_point(waist,.76),
+               torso_point(hips,1.04),torso_point(-hips,1.04),
+               torso_point(-waist,.76),torso_point(-chest,.33)]
     poly(spr,torso_pts,c)
-    poly(spr,[torso_pts[0],pt((shoulder[0]-2,shoulder[1]+9)),pt((hip[0]-5,hip[1]+3)),torso_pts[3]],shade(c,.7),width=0)
-    poly(spr,[pt((shoulder[0]+7,shoulder[1]+5)),pt((shoulder[0]+13,shoulder[1]+10)),pt((hip[0]+8,hip[1]-3)),pt((hip[0]+3,hip[1]-3))],shade(light,.78),width=0)
-    pygame.draw.line(spr,dark,pt((hip[0]-16*body,hip[1]-4)),pt((hip[0]+16*body,hip[1]-4)),7)
-    pygame.draw.line(spr,light,pt((hip[0]-3,hip[1]-5)),pt((hip[0]+4,hip[1]-5)),3)
+    poly(spr,[torso_point(-sw,0),torso_point(-4,.17),torso_point(-6,.73),
+              torso_point(-hips,1.04),torso_point(-waist,.76),torso_point(-chest,.33)],shade(c,.61),width=0)
+    poly(spr,[torso_point(sw-5,.06),torso_point(chest-3,.34),torso_point(waist-2,.73),
+              torso_point(waist-5,.65),torso_point(chest-8,.34)],shade(light,.78),width=0)
+    # Individual chest construction, hardware and fitted fabrics.
+    if spec.key=="volt":
+        poly(spr,[torso_point(-sw,.02),torso_point(-5,.13),torso_point(-7,.65),torso_point(-waist,.76),torso_point(-chest,.33)],dark,width=1)
+        poly(spr,[torso_point(5,.07),torso_point(sw,.02),torso_point(chest,.33),torso_point(waist,.76),torso_point(4,.63)],(35,58,95),width=1)
+        # Central racing suit, asymmetric lightning patch and cropped tech jacket.
+        poly(spr,[torso_point(-6,.12),torso_point(5,.12),torso_point(9,.42),torso_point(4,.73),torso_point(-7,.68),torso_point(-11,.42)],(42,110,151),width=1)
+        pygame.draw.lines(spr,light,False,[torso_point(-2,.12),torso_point(3,.34),torso_point(-3,.44),torso_point(3,.63)],2)
+        pygame.draw.line(spr,(235,243,253),torso_point(8,.19),torso_point(16,.23),3)
+    elif spec.key=="iron":
+        for sign in (-1,1):
+            poly(spr,[torso_point(sign*3,.05),torso_point(sign*(sw-1),.04),torso_point(sign*chest,.30),torso_point(sign*11,.45),torso_point(sign*3,.30)],shade(c,.80 if sign<0 else 1.13))
+            pygame.draw.line(spr,shade(light,.85),torso_point(sign*8,.09),torso_point(sign*(sw-4),.10),2)
+        for frac in (.53,.65,.76):
+            poly(spr,[torso_point(-waist,frac),torso_point(0,frac+.06),torso_point(waist,frac),torso_point(waist-2,frac+.09),torso_point(-waist+2,frac+.09)],shade(dark,.8),width=1)
+    elif spec.key=="shade":
+        poly(spr,[torso_point(-sw,0),torso_point(-4,.20),torso_point(3,.58),torso_point(-waist,.79),torso_point(-chest,.32)],(32,23,53))
+        poly(spr,[torso_point(sw,0),torso_point(0,.25),torso_point(-1,.52),torso_point(waist,.83),torso_point(chest,.32)],(59,37,92))
+        pygame.draw.lines(spr,light,False,[torso_point(-sw+3,.04),torso_point(1,.29),torso_point(-7,.78)],2)
+        for frac in (.4,.53,.66):
+            pygame.draw.line(spr,shade(light,.67),torso_point(-4,frac),torso_point(4,frac-.03),1)
+    else:
+        for sign in (-1,1):
+            poly(spr,[torso_point(sign*3,.06),torso_point(sign*(sw-2),.04),torso_point(sign*chest,.34),
+                      torso_point(sign*8,.54),torso_point(sign*3,.41)],(232,219,180))
+            pygame.draw.lines(spr,(247,188,67),False,[torso_point(sign*(sw-4),.10),torso_point(sign*(chest-3),.30),torso_point(sign*8,.49)],2)
+        poly(spr,[torso_point(-waist,.58),torso_point(0,.68),torso_point(waist,.58),torso_point(waist,.77),torso_point(0,.89),torso_point(-waist,.77)],(117,91,61))
+    pygame.draw.line(spr,dark,torso_point(-hips,.99),torso_point(hips,.99),7)
+    pygame.draw.line(spr,light,torso_point(-4,.98),torso_point(4,.98),3)
     if spec.key=="iron":
         for sign in (-1,1):
             px=shoulder[0]+sign*23;py=shoulder[1]+4
@@ -379,37 +412,39 @@ def fighter_surface(f, tick=0, scale=1.0):
         pygame.draw.circle(spr,(255,244,181),pt((sx,sy+21)),8)
         pygame.draw.circle(spr,(182,119,51),pt((sx,sy+21)),8,2)
         pygame.draw.line(spr,(192,93,43),pt((hip[0]-14,hip[1]-7)),pt((hip[0]+14,hip[1]-7)),3)
-    # neck, head silhouettes, hair and visor
-    hx,hy=pt(head)
-    pygame.draw.rect(spr,dark,(hx-7,hy+14,14,15))
-    if spec.key=="iron":
-        poly(spr,[(hx-16,hy-9),(hx+14,hy-13),(hx+18,hy+4),(hx+10,hy+20),(hx-12,hy+16)],dark)
-        pygame.draw.rect(spr,c,(hx-12,hy-9,24,15),border_radius=3)
-        pygame.draw.rect(spr,light,(hx+2,hy+2,14,4))
-        pygame.draw.line(spr,shade(light,.75),(hx-9,hy+12),(hx+8,hy+12),2)
-        poly(spr,[(hx-17,hy-7),(hx-23,hy-17),(hx-9,hy-12),(hx-6,hy-5)],shade(c,.82))
-        poly(spr,[(hx+10,hy-10),(hx+20,hy-20),(hx+20,hy-4),(hx+14,hy+1)],shade(c,.96))
-        for yy in (hy+9,hy+13):pygame.draw.line(spr,dark,(hx-11,yy),(hx-4,yy),2)
+    # Secondary silhouette detail: racer straps, forged hip shields,
+    # long angled tails and gold tabards; follows hip and shoulder during attacks.
+    hx0,hy0=hip
+    if spec.key=="volt":
+        for sign in (-1,1):
+            poly(spr,[pt((hx0+sign*8,hy0+1)),pt((hx0+sign*(hips+4),hy0-3)),
+                      pt((hx0+sign*(hips+2),hy0+10)),pt((hx0+sign*10,hy0+13))],shade(dark,1.25),width=1)
+            pygame.draw.line(spr,light,pt((hx0+sign*(hips-2),hy0+2)),pt((hx0+sign*10,hy0+8)),2)
+    elif spec.key=="iron":
+        for sign in (-1,1):
+            poly(spr,[pt((hx0+sign*9,hy0-3)),pt((hx0+sign*25,hy0-3)),pt((hx0+sign*24,hy0+15)),
+                      pt((hx0+sign*12,hy0+19)),pt((hx0+sign*9,hy0+9))],shade(c,.86))
+            pygame.draw.line(spr,light,pt((hx0+sign*14,hy0+2)),pt((hx0+sign*22,hy0+2)),2)
     elif spec.key=="shade":
-        poly(spr,[(hx-18,hy+7),(hx-16,hy-8),(hx,hy-20),(hx+15,hy-7),(hx+17,hy+10),(hx+8,hy+19),(hx-10,hy+18)],dark)
-        poly(spr,[(hx-8,hy-5),(hx+10,hy-7),(hx+13,hy+7),(hx+3,hy+14),(hx-7,hy+8)],(199,187,211))
-        pygame.draw.line(spr,light,(hx+1,hy+1),(hx+11,hy-1),3)
-        pygame.draw.line(spr,shade(dark,1.5),(hx-8,hy+3),(hx+5,hy+9),2)
-        pygame.draw.line(spr,c,(hx-11,hy-7),(hx-1,hy-15),2)
+        sway=math.sin(age*.16)*5
+        for sign in (-1,1):
+            poly(spr,[pt((hx0+sign*7,hy0-6)),pt((hx0+sign*15,hy0-5)),
+                      pt((hx0+sign*21+sway-lean*.17,hy0+36)),pt((hx0+sign*8+sway*.6,hy0+23))],shade(dark,.92))
+            pygame.draw.line(spr,shade(light,.72),pt((hx0+sign*13,hy0+3)),pt((hx0+sign*19+sway-lean*.17,hy0+32)),2)
     else:
-        poly(spr,[(hx-13,hy-10),(hx+10,hy-12),(hx+14,hy+5),(hx+9,hy+16),(hx-5,hy+19),(hx-14,hy+9)],skin)
-        pygame.draw.line(spr,shade(skin,.6),(hx+4,hy+9),(hx+9,hy+8),2)
-        pygame.draw.line(spr,(15,22,38),(hx+3,hy),(hx+11,hy-1),2)
-        if spec.key=="volt":
-            poly(spr,[(hx-14,hy+1),(hx-22,hy-13),(hx-8,hy-10),(hx-7,hy-24),(hx+2,hy-15),(hx+17,hy-21),(hx+11,hy-6),(hx-3,hy-3)],(31,49,81))
-            pygame.draw.line(spr,light,(hx-12,hy-11),(hx+6,hy-12),3)
-            pygame.draw.line(spr,(72,222,250),(hx+4,hy+1),(hx+12,hy),2)
-            pygame.draw.line(spr,(25,40,62),(hx+7,hy+8),(hx+11,hy+5),1)
-        else:
-            poly(spr,[(hx-16,hy+5),(hx-15,hy-13),(hx+2,hy-20),(hx+15,hy-7),(hx+3,hy-3),(hx-5,hy+1),(hx-6,hy+12)],(220,190,116))
-            poly(spr,[(hx-15,hy-7),(hx-25,hy-2),(hx-27,hy+16),(hx-20,hy+27),(hx-15,hy+12)],(178,130,78))
-            poly(spr,[(hx-9,hy-11),(hx-1,hy-19),(hx+9,hy-11),(hx+3,hy-5)],(255,234,161),width=1)
-            pygame.draw.circle(spr,(255,248,189),(hx-1,hy-11),2)
+        for sign in (-1,1):
+            poly(spr,[pt((hx0+sign*6,hy0-4)),pt((hx0+sign*20,hy0-5)),
+                      pt((hx0+sign*26,hy0+22)),pt((hx0+sign*17,hy0+34)),pt((hx0+sign*11,hy0+18))],(223,209,171))
+            pygame.draw.lines(spr,(230,158,64),False,[pt((hx0+sign*18,hy0)),pt((hx0+sign*23,hy0+21)),pt((hx0+sign*17,hy0+29))],2)
+    # Open, expressive faces. Draw behind front arm to preserve pose occlusion.
+    hx,hy=pt(head)
+    hy+=10
+    poly(spr,[(hx-neck,hy+8),(hx+neck,hy+8),(pt(shoulder)[0]+neck,pt(shoulder)[1]+3),
+               (pt(shoulder)[0]-neck,pt(shoulder)[1]+3)],skin)
+    pygame.draw.line(spr,dark,(hx-neck,hy+15),(pt(shoulder)[0]-neck,pt(shoulder)[1]+4),3)
+    if render_head:
+        draw_head(spr,spec,(hx,hy),expression or expression_for(f),tick,
+                  size={"volt":76,"iron":76,"shade":75,"prism":77}[spec.key])
     arm(hand_front,False)
     # Accent filigree, secondary armour plates and cloth seam details.
     hx,hy=pt(hip)
@@ -452,22 +487,30 @@ def draw_fighter(s,f,tick):
                 s.blit(ghost,(int(f.x-ANCHOR_X-f.facing*n*15),int(f.y-ANCHOR_Y)))
         s.blit(spr,(int(f.x-ANCHOR_X),int(f.y-ANCHOR_Y)))
 
-def portrait(spec, facing=1, size=(148,164), tick=0):
-    """Unique close-up for character selection and spoken-dialogue windows."""
+def portrait(spec, facing=1, size=(148,164), tick=0, expression=None):
+    """High-resolution close-up of the actual fighter, with animated expressions."""
     from .combat import Fighter
     w,h=size
     out=pygame.Surface(size).convert()
-    base=shade(spec.dark_color,.85)
+    base=shade(spec.dark_color,.67)
     for y in range(h):
-        pygame.draw.line(out,blend(base,shade(spec.color,.61),y/max(1,h-1)),(0,y),(w,y))
+        pygame.draw.line(out,blend(base,shade(spec.color,.48),y/max(1,h-1)),(0,y),(w,y))
     for i in range(6):
         xx=i*(w//5)
-        pygame.draw.line(out,shade(spec.color,.9),(xx+36,0),(xx-30,h),1)
-    pygame.draw.circle(out,shade(spec.color,.82),(w//2,h//2-5),int(min(w,h)*.40),2)
-    spr=fighter_surface(Fighter(spec,0,facing),tick)
-    # The head and upper torso are centred in the original articulated sprite.
-    crop=spr.subsurface(pygame.Rect(101,18,138,158))
-    result=pygame.transform.smoothscale(crop,(int(w*1.08),int(h*1.16)))
-    out.blit(result,((w-result.get_width())//2,-4))
+        pygame.draw.line(out,shade(spec.color,.75),(xx+36,0),(xx-30,h),1)
+    pygame.draw.circle(out,shade(spec.color,.9),(w//2,h//2-10),int(min(w,h)*.44),2)
+    # Enlarge the costume and draw the face again at portrait resolution.
+    spr=fighter_surface(Fighter(spec,0,facing),tick,render_head=False)
+    crop=spr.subsurface(pygame.Rect(115,17,110,131))
+    result=pygame.transform.smoothscale(crop,(w,int(h*1.10)))
+    out.blit(result,(0,0))
+    lean={"volt":5,"iron":2,"shade":-4,"prism":1}[spec.key]
+    leg={"volt":1.40,"iron":1.42,"shade":1.50,"prism":1.43}[spec.key]
+    torso={"volt":1.23,"iron":1.27,"shade":1.24,"prism":1.27}[spec.key]
+    hy=ANCHOR_Y-65*leg+(-81+math.sin(tick*.14)*5)*torso+10
+    hx=ANCHOR_X+lean+2 if facing==1 else SPRITE_W-1-(ANCHOR_X+lean+2)
+    center=((hx-115)*w/110,(hy-17)*h*1.10/131)
+    draw_head(out,spec,center,expression or PERSONAL_EXPRESSIONS[spec.key],tick,
+              size=round(w*{"volt":.83,"iron":.86,"shade":.84,"prism":.85}[spec.key]),facing=facing)
     pygame.draw.rect(out,spec.light_color,(0,0,w,h),2)
     return out

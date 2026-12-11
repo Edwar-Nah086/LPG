@@ -38,6 +38,7 @@ jobs:
             dist/previews/LPG-Menu.png
             dist/previews/LPG-Combate.png
             dist/previews/LPG-Personajes.png
+            dist/previews/LPG-Expresiones.png
             dist/previews/LPG-Dialogo.png
             dist/previews/LPG-Victoria.png
             dist/previews/LPG-Lore.png
@@ -62,8 +63,9 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         shell: bash
         run: |
-          if gh release view v0.3.0 >/dev/null 2>&1; then
-            echo "v0.3.0 already exists. Preserving the published version."
+          if gh release view v0.4.0 >/dev/null 2>&1; then
+            echo "v0.4.0 already exists. Preserving the published version."
           else
-            gh release create v0.3.0 package/LPG-Windows-x64.zip package/SHA256SUMS.txt package/previews/LPG-Menu.png package/previews/LPG-Combate.png package/previews/LPG-Personajes.png package/previews/LPG-Dialogo.png package/previews/LPG-Victoria.png package/previews/LPG-Lore.png package/previews/LPG-Definitiva.png --target "$HEAD_SHA" --title "LPG 0.3.0 - Liga del Pulso" --notes "Original arcade fighting game. Taller articulated fighters, 32 original combat techniques including 4 ultimate attacks, original attack SFX, 10 story archive pages and character endings. 4 heavy-metal-inspired instrumental tracks and opening/victory dialogues. Four fighters, three arenas, CPU and local versus. Extract the full ZIP and launch LPG.exe. Windows x64, no Python installation required. Author: Nah086. Unsigned executable. The included previews are captured from the tested game renderer."
+            gh release create v0.4.0 package/LPG-Windows-x64.zip package/SHA256SUMS.txt package/previews/LPG-Menu.png package/previews/LPG-Combate.png package/previews/LPG-Personajes.png package/previews/LPG-Expresiones.png package/previews/LPG-Dialogo.png package/previews/LPG-Victoria.png package/previews/LPG-Lore.png package/previews/LPG-Definitiva.png --target "$HEAD_SHA" --title "LPG 0.4.0 - Liga del Pulso" --notes "Original arcade fighting game. Four redesigned silhouettes, character-specific costume details, expressive faces, animated dialogue portraits, four new original character themes and four menu/arena tracks (stereo). 32 original combat techniques including 4 ultimate attacks, attack SFX, 10 story archive pages and character endings. Opening/victory dialogues. Four fighters, three arenas, CPU and local versus. Extract the full ZIP and launch LPG.exe. Windows x64, no Python installation required. Author: Nah086. Unsigned executable. The included previews are captured from the tested game renderer."
           fi
+

@@ -14,7 +14,7 @@ $folder = Join-Path $PWD "dist\LPG"
 $exe = Join-Path $folder "LPG.exe"
 if (-not (Test-Path $exe)) { throw "Executable missing." }
 $meta = (Get-Item $exe).VersionInfo
-if ($meta.CompanyName -ne "Nah086" -or $meta.ProductVersion -ne "0.3.0") { throw "Invalid author metadata." }
+if ($meta.CompanyName -ne "Nah086" -or $meta.ProductVersion -ne "0.4.0") { throw "Invalid author metadata." }
 $reportDir=if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
 $report=Join-Path $reportDir "lpg-selftest.txt"
 $previews=Join-Path $PWD "dist\previews"
@@ -30,3 +30,4 @@ Compress-Archive -Path $folder -DestinationPath $zip -Force
 $h=Get-FileHash -Path $zip -Algorithm SHA256
 "$($h.Hash)  LPG-Windows-x64.zip" | Set-Content -Encoding ascii "dist\SHA256SUMS.txt"
 Write-Host "LPG built and verified: $zip"
+

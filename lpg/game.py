@@ -13,6 +13,8 @@ from .art import STAGES, make_stage, stage_ambient, fighter_surface, draw_fighte
 from .dialogue import opening, closing
 from .lore import WORLD, BIOS, ARENAS
 from .sfx import synth, KEYS
+from .metal import CHARACTER_THEMES, theme_title
+from .character_art import PERSONAL_EXPRESSIONS
 
 WHITE=(239,244,255); MUTED=(162,177,207); DARK=(12,17,31); PANEL=(22,29,49)
 LINE=(57,72,109); ACCENT=(101,236,225); GOLD=(255,204,102); RED=(255,99,119)
@@ -100,7 +102,7 @@ class Controller:
 
 class Game:
     def __init__(self,test=False):
-        pygame.mixer.pre_init(44100,-16,1,512)
+        pygame.mixer.pre_init(44100,-16,2,512)
         pygame.init();pygame.joystick.init()
         self.window=pygame.display.set_mode((960,540) if test else (1200,675),pygame.RESIZABLE)
         pygame.display.set_caption("LPG · Liga del Pulso — Nah086")
@@ -119,7 +121,6 @@ class Game:
         self.outro_started=False
         self.ultimate_fx=None
         self.story_pages=list(WORLD)+[(spec.name+" · "+BIOS[spec.key][0],BIOS[spec.key][1]) for spec in FIGHTERS]+list(ARENAS)
-        self.portraits={(spec.key,facing):portrait(spec,facing,(142,160)) for spec in FIGHTERS for facing in (-1,1)}
         self.sound.music("menu")
     def font(self,size,bold=False):
         k=(size,bold)
@@ -200,7 +201,7 @@ class Game:
         self.outro_started=False
         a,b=(f.spec.key for f in self.match.fighters)
         self.set_dialogue("intro",opening(a,b))
-        self.sound.music(("nebula","ash","boreal")[self.stage])
+        self.sound.music(self.music_key())
     def set_dialogue(self,kind,lines):
         self.dialogue_kind=kind
         self.dialogue=list(lines)
@@ -284,9 +285,21 @@ class Game:
         else:
             self.shake=max(self.shake,2)
             self.sound.play(ev.kind)
+    def music_key(self):
+        """Preview a character theme; rival theme R1, player theme R2; winner finale."""
+        if self.state=="select":
+            return FIGHTERS[self.cursor].key
+        if self.state=="stage":
+            return ("nebula","ash","boreal")[self.cursor]
+        if self.state=="fight" and self.match:
+            if self.match.phase=="match_over" and self.match.winner in (0,1):
+                return self.match.fighters[self.match.winner].spec.key
+            return self.match.fighters[self.match.round_number%2].spec.key
+        return "menu"
+
     def update(self):
         self.ticks+=1
-        self.sound.music(("nebula","ash","boreal")[self.stage] if self.state=="fight" else "menu")
+        self.sound.music(self.music_key())
         if self.state=="fight" and self.dialogue:
             self.dialogue_reveal=min(len(self.dialogue[self.dialogue_index].text),self.dialogue_reveal+2)
             return
@@ -301,6 +314,7 @@ class Game:
                 self.outro_started=True
                 a,b=(f.spec.key for f in self.match.fighters)
                 self.set_dialogue("outro",closing(a,b,self.match.winner,self.match.round_number))
+                self.sound.music(self.music_key())
             self.shake=max(0,self.shake-1)
             if self.ultimate_fx:
                 if not self.ultimate_fx[4] and self.match.fighters[self.ultimate_fx[0]].move_key!="ultimate" and not any(p.owner==self.ultimate_fx[0] and p.move.style=="ultimate" for p in self.match.projectiles):
@@ -330,7 +344,7 @@ class Game:
     def render_select(self):
         self.backdrop((self.select_player+1)%3,178)
         player="JUGADOR 1" if self.select_player==0 else ("RIVAL CPU" if self.mode=="cpu" else "JUGADOR 2")
-        self.topbar(f"Elige tu luchador · {player}","Cada combatiente posee alcance, velocidad, resistencia y técnicas de Pulso propias.")
+        self.topbar(f"Elige tu luchador · {player}","Cada combatiente tiene su propio estilo y canción. Selecciona uno para escucharla.")
         for i,spec in enumerate(FIGHTERS):
             x=32+i*227;y=140;w=212;h=331
             rect=pygame.Rect(x,y,w,h)
@@ -339,18 +353,19 @@ class Game:
             pygame.draw.rect(self.s,shade(spec.color,.7),(x+7,y+7,w-14,175),border_radius=6)
             for n in range(7):
                 pygame.draw.line(self.s,shade(spec.color,.9),(x+9+n*31,y+9),(x+9+n*25,y+181),1)
-            preview=Fighter(spec,0,1);spr=fighter_surface(preview,self.ticks,.68)
+            preview=Fighter(spec,0,1);spr=fighter_surface(preview,self.ticks,.75,expression="focus" if self.cursor==i else None)
             clip=self.s.get_clip();self.s.set_clip(pygame.Rect(x+7,y+7,w-14,175))
-            self.s.blit(spr,(x+w//2-spr.get_width()//2,y+12));self.s.set_clip(clip)
+            self.s.blit(spr,(x+w//2-spr.get_width()//2,round(y+178-ANCHOR_Y*.75)));self.s.set_clip(clip)
             self.text(f"0{i+1}",x+16,y+15,12,WHITE,True)
             self.text(spec.name,x+11,y+191,19,WHITE,True)
             self.text(spec.title,x+11,y+217,13,spec.light_color)
-            self.text("VITALIDAD",x+11,y+243,10,MUTED,True)
-            pygame.draw.rect(self.s,LINE,(x+11,y+258,w-22,6),border_radius=3)
-            pygame.draw.rect(self.s,spec.color,(x+11,y+258,int((w-22)*spec.health/1160),6),border_radius=3)
-            self.text("VELOCIDAD",x+11,y+273,10,MUTED,True)
-            pygame.draw.rect(self.s,LINE,(x+11,y+288,w-22,6),border_radius=3)
-            pygame.draw.rect(self.s,spec.color,(x+11,y+288,int((w-22)*spec.speed/5.7),6),border_radius=3)
+            self.text("TEMA · "+theme_title(spec.key),x+11,y+235,11,GOLD if self.cursor==i else MUTED,True)
+            self.text("VITALIDAD",x+11,y+253,10,MUTED,True)
+            pygame.draw.rect(self.s,LINE,(x+11,y+266,w-22,6),border_radius=3)
+            pygame.draw.rect(self.s,spec.color,(x+11,y+266,int((w-22)*spec.health/1160),6),border_radius=3)
+            self.text("VELOCIDAD",x+11,y+279,10,MUTED,True)
+            pygame.draw.rect(self.s,LINE,(x+11,y+292,w-22,6),border_radius=3)
+            pygame.draw.rect(self.s,spec.color,(x+11,y+292,int((w-22)*spec.speed/5.7),6),border_radius=3)
             self.text("FINAL · "+spec.moves["ultimate"].name,x+11,y+306,10,GOLD,True)
             if self.select_player==1 and i==self.choices[0]:self.text("P1",x+w-17,y+15,13,GOLD,True,anchor="topright")
             self.buttons.append((rect,i,None))
@@ -403,7 +418,8 @@ class Game:
         pygame.draw.rect(self.s,LINE,(424,19,112,76),1,border_radius=8)
         self.text(str(self.match.seconds).zfill(2),480,20,45,WHITE,True,"midtop")
         self.text(f"RONDA {self.match.round_number}",480,72,11,GOLD,True,"midtop")
-        self.text(STAGES[self.stage][0],480,500,11,MUTED,True,"midtop")
+        self.text(STAGES[self.stage][0],480,495,11,MUTED,True,"midtop")
+        self.text("TEMA · "+theme_title(self.music_key()),480,512,11,GOLD,True,"midtop")
     def render_fight(self):
         self.s.blit(self.backgrounds[self.stage],(0,0));stage_ambient(self.s,self.stage,self.ticks)
         for f in self.match.fighters:draw_fighter(self.s,f,self.ticks)
@@ -507,7 +523,14 @@ class Game:
         for index,x in enumerate((36,782)):
             fighter=self.match.fighters[index]
             active=index==line.speaker
-            pic=self.portraits[(fighter.spec.key,1 if index==0 else -1)].copy()
+            if self.dialogue_kind=="outro":
+                winner=index==self.match.winner
+                mood="victory" if winner else "pain" if active else "defeat"
+            else:
+                mood=PERSONAL_EXPRESSIONS[fighter.spec.key] if active else "focus"
+            if active and self.dialogue_reveal<len(line.text) and (self.ticks//5)%2==0:
+                mood="talk" if self.dialogue_kind=="intro" or index==self.match.winner else "pain"
+            pic=portrait(fighter.spec,1 if index==0 else -1,(142,160),self.ticks,mood)
             if not active:
                 dim=pygame.Surface(pic.get_size(),pygame.SRCALPHA);dim.fill((10,15,27,129));pic.blit(dim,(0,0))
             self.s.blit(pic,(x,334))
@@ -604,3 +627,4 @@ class Game:
 
 def launch():
     Game().run()
+

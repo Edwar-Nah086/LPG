@@ -1,7 +1,8 @@
 """Run the actual game renderer and audio in a virtual SDL window."""
 from pathlib import Path
 from .combat import Match, CPU, Input, FIGHTERS
-from .art import STAGES, fighter_surface, ANCHOR_Y
+from .art import STAGES, fighter_surface, ANCHOR_Y, portrait
+from .metal import CHARACTER_THEMES
 from .sfx import KEYS
 import pygame
 
@@ -20,7 +21,7 @@ def run(preview_dir=None):
         if not g.buttons:raise RuntimeError("Menu has no buttons")
         if not g.sound.music_started or not pygame.mixer.music.get_busy():
             raise RuntimeError("Metal menu soundtrack did not start")
-        for track in ("menu","nebula","ash","boreal"):
+        for track in ("menu","nebula","ash","boreal",*CHARACTER_THEMES):
             if not g.sound.music(track):raise RuntimeError("Missing soundtrack: "+track)
         g.sound.music("menu")
         screenshot("LPG-Menu.png")
@@ -34,12 +35,29 @@ def run(preview_dir=None):
         g.back()
         g.cursor=0;g.confirm();g.render()
         if g.state!="select" or len(g.buttons)!=4:raise RuntimeError("Character selection failed")
+        for i,spec in enumerate(FIGHTERS):
+            g.cursor=i;g.update()
+            if g.sound.track!=spec.key or not g.sound.music_started or not pygame.mixer.music.get_busy():
+                raise RuntimeError("Selection theme not playing: "+spec.key)
+        g.cursor=0;g.update();g.ticks=40;g.render()
         screenshot("LPG-Personajes.png")
+        # Capture real portraits in their different expressions for visual inspection.
+        g.s.fill((13,18,34))
+        g.text("IDENTIDAD / EXPRESIONES",30,18,26,(239,244,255),True)
+        for i,spec in enumerate(FIGHTERS):
+            x=30+i*227
+            g.text(spec.name,x,63,17,spec.light_color,True)
+            for j,(mood,label) in enumerate((("smirk","DESAFÍO"),("rage","ATAQUE"))):
+                y=92+j*213
+                g.s.blit(portrait(spec,1,(196,184),45,mood),(x,y))
+                g.text(label,x,y+188,12,spec.light_color,True)
+        screenshot("LPG-Expresiones.png")
         g.cursor=0;g.confirm();g.cursor=2;g.confirm();g.render()
         if g.state!="stage" or len(g.buttons)!=3:raise RuntimeError("Stage selection failed")
         g.cursor=0;g.confirm()
         if g.state!="fight" or g.dialogue_kind!="intro" or len(g.dialogue)!=2:
             raise RuntimeError("Opening dialogue not started")
+        if g.sound.track!=g.match.fighters[1].spec.key:raise RuntimeError("Rival theme not started")
         tick=g.match.phase_ticks
         for _ in range(10):g.update()
         if g.match.phase_ticks!=tick:raise RuntimeError("Fight timer advanced during dialogue")
@@ -95,9 +113,12 @@ def run(preview_dir=None):
             if m.phase=="match_over":break
         if m.phase!="match_over":raise RuntimeError("CPU did not finish match")
         g.match=m;g.state="fight";g.outro_started=False;g.skip_dialogue();g.update()
+        if g.sound.track!=m.fighters[m.winner].spec.key or not g.sound.music_started:
+            raise RuntimeError("Victory theme not playing")
         if g.dialogue_kind!="outro" or not g.dialogue or g.dialogue[0].speaker!=m.winner:
             raise RuntimeError("Victory dialogue missing")
         g.next_dialogue();g.render();screenshot("LPG-Victoria.png")
         complete_dialogue();g.render()
-        return "PASS: 4 taller articulated fighters, 32 attacks with sound, 4 ultimate effects, 10 lore pages, 3 arenas, 4 metal tracks, dialogues, pause, results, CPU and SDL rendering."
+        return "PASS: 4 distinct expressive fighters, 32 attacks with sound, 4 ultimate effects, 10 lore pages, 3 arenas, 8 original metal tracks, dialogues, pause, results, CPU and SDL rendering."
     finally:pygame.quit()
+

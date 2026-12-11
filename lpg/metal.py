@@ -74,7 +74,123 @@ TRACKS = {
     "boreal": (176, 43, (0,0,5,3,0,7,6,3,0,0,8,5,3,2,1,0), (12,17,15,19,18,15,14,12)),
 }
 
-def render(name, output, bars=16):
+# Original fighter songs: explicit riff rhythms, chord progressions and motifs.
+# None contains external recordings or melodies. The keys match FighterSpec.key.
+# (title, genre, bpm, MIDI root, verse groove, chorus groove, chord roots, lead motif)
+CHARACTER_THEMES = {
+    "volt": ("Sobrecarga", "Speed metal", 184, 40,
+             (0,0,3,0,5,0,7,3,0,0,10,0,7,5,3,2),
+             (0,3,None,5,7,None,5,3,0,3,None,10,7,5,3,None),
+             (0,0,3,5,0,7,5,3), (12,15,17,19,22,19,17,15)),
+    "iron": ("El corazón del yunque", "Groove metal", 112, 35,
+             (0,None,0,0,3,None,1,None,0,0,None,6,None,5,3,None),
+             (0,None,None,0,6,None,5,None,3,None,3,1,0,None,0,None),
+             (0,0,1,0,3,0,6,5), (12,None,10,6,7,None,3,1)),
+    "shade": ("Réquiem sin luna", "Doom / gothic metal", 130, 38,
+              (0,None,1,None,0,0,None,6,0,None,3,None,1,None,0,None),
+              (0,None,3,None,1,None,0,None,6,None,5,None,3,None,1,None),
+              (0,1,0,6,3,1,5,0), (12,13,15,None,18,17,13,12)),
+    "prism": ("La última aurora", "Power metal", 158, 45,
+              (0,0,7,0,4,0,7,0,0,0,9,0,7,4,2,0),
+              (0,None,4,None,7,7,9,None,0,4,7,None,12,None,9,7),
+              (0,5,9,7,0,4,5,7), (12,16,19,21,19,16,14,16)),
+}
+
+def theme_title(key):
+    return CHARACTER_THEMES[key][0] if key in CHARACTER_THEMES else ""
+
+def render_character(name, output, bars=24):
+    title, genre, bpm, root, verse, chorus, chords, motif=CHARACTER_THEMES[name]
+    beat=60/bpm
+    frames=round(RATE*beat*4*bars)
+    stereo=[array("f",[0])*frames,array("f",[0])*frames]
+    # Deliberate variations: intro, two riff sections, solo and final chorus.
+    def mix(sample, start, vol, pan=0):
+        pos=round(start*RATE)
+        for i,value in enumerate(sample):
+            j=pos+i
+            if j>=frames: break
+            stereo[0][j]+=value*vol*(1-pan*.70)
+            stereo[1][j]+=value*vol*(1+pan*.70)
+    for bar in range(bars):
+        t=bar*4*beat
+        section=bar%24
+        chorus_section=8<=section<12 or section>=20
+        solo=16<=section<20
+        intro=section<4
+        chord=chords[bar%len(chords)]
+        groove=chorus if chorus_section else verse
+        if intro:
+            groove=tuple(x if i%2==0 else None for i,x in enumerate(groove))
+        for step,offset in enumerate(groove):
+            if offset is None: continue
+            start=t+step*beat/4
+            muted=not chorus_section and not intro and (step%4!=0 or name=="volt")
+            duration=beat*(.20 if muted else .44 if step+1<len(groove) and groove[step+1] is None else .24)
+            midi=root+chord+offset
+            for detune,pan,delay in [(-8,-.68,0),(9,.68,.009)]:
+                mix(note("guitar",midi,int(duration*RATE),muted,detune),start+delay,.18,pan)
+            mix(note("bass",midi-12,int(duration*RATE),muted),start,.135)
+        # Drummer's timing is specific to the character, not a shared loop.
+        for step in range(16):
+            pos=t+step*beat/4
+            if name=="volt":
+                kick=step%2==0 or (not intro and step in (7,11,15))
+                snare=step in (4,12)
+                hat=step%2==0
+            elif name=="iron":
+                kick=step in (0,3,6,8,10,14)
+                snare=step in (4,12) if chorus_section else step==8
+                hat=step%4==0 or step==14
+            elif name=="shade":
+                kick=step in (0,6,8,11,14)
+                snare=step in (4,12)
+                hat=step%4==0 or step in (10,14)
+            else:
+                kick=step%2==0 or (chorus_section and step%4==3)
+                snare=step in (4,12)
+                hat=step%2==0
+            if kick:mix(drum("kick"),pos,.235)
+            if snare:mix(drum("snare"),pos,.20,-.10)
+            if hat:mix(drum("open" if step in (6,14) else "hat"),pos,.063,.32 if step%4 else -.24)
+            if bar%4==3 and step>=13:mix(drum("tom"),pos,.135,(-1)**step*.33)
+        if bar%4==0:mix(drum("crash"),t,.12,.4)
+        # Individual motifs are heard in the intro, chorus and solo.
+        if intro or chorus_section or solo:
+            notes_per=8 if solo and name in ("volt","prism") else 4 if name!="shade" else 2
+            for i in range(notes_per):
+                n=motif[(bar*notes_per+i)%len(motif)]
+                if n is None:continue
+                dur=beat*4/notes_per
+                start=t+i*dur
+                pitch=root+chord+n
+                # Nox has spacious octave harmony; Iria uses bright parallel thirds.
+                mix(note("lead",pitch,int(dur*.90*RATE)),start,.105,.18)
+                if name=="shade":
+                    mix(note("lead",pitch-12,int(dur*.95*RATE),False,-5),start+.018,.046,-.45)
+                if name=="prism" and chorus_section:
+                    mix(note("lead",pitch+4,int(dur*.85*RATE),False,4),start+.008,.043,-.38)
+    return save_stereo(output,stereo[0],stereo[1],frames)
+
+
+def save_stereo(output,left,right,frames):
+    pcm=array("h")
+    nfade=min(350,frames//2)
+    for i in range(frames):
+        gain=min(1,i/max(1,nfade),(frames-1-i)/max(1,nfade))
+        pcm.append(int(math.tanh(left[i]*1.18)*gain*30000))
+        pcm.append(int(math.tanh(right[i]*1.18)*gain*30000))
+    if __import__("sys").byteorder!="little":pcm.byteswap()
+    output=Path(output);output.parent.mkdir(parents=True,exist_ok=True)
+    with wave.open(str(output),"wb") as w:
+        w.setnchannels(2);w.setsampwidth(2);w.setframerate(RATE);w.writeframes(pcm.tobytes())
+    return frames/RATE
+
+
+def render(name, output, bars=None):
+    if name in CHARACTER_THEMES:
+        return render_character(name,output,24 if bars is None else bars)
+    bars=16 if bars is None else bars
     bpm,root,riff,melody=TRACKS[name]
     beat=60/bpm;frames=round(RATE*beat*4*bars)
     left=array("f",[0])*frames;right=array("f",[0])*frames
@@ -126,10 +242,11 @@ def render(name, output, bars=16):
 
 def generate(output):
     output=Path(output);output.mkdir(parents=True,exist_ok=True)
-    for name in TRACKS:
+    for name in (*TRACKS,*CHARACTER_THEMES):
         seconds=render(name,output/f"{name}.wav")
         print(f"{name}: {seconds:.1f} s")
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser();parser.add_argument("--output",default="assets/music")
     args=parser.parse_args();generate(args.output)
+
