@@ -4,15 +4,17 @@ python -m pip install -r requirements.txt "pyinstaller>=6,<7"
 if ($LASTEXITCODE -ne 0) { throw "Unable to install build dependencies." }
 python -m unittest discover -s tests -v
 if ($LASTEXITCODE -ne 0) { throw "Combat tests failed." }
+python -m lpg.metal --output assets/music
+if ($LASTEXITCODE -ne 0) { throw "Could not render original soundtrack." }
 python run.py --self-test
 if ($LASTEXITCODE -ne 0) { throw "Source rendering test failed." }
-python -m PyInstaller --clean --noconfirm --onedir --windowed --name LPG --icon assets/lpg.ico --version-file packaging/windows-version.txt --collect-binaries pygame --collect-data pygame run.py
+python -m PyInstaller --clean --noconfirm --onedir --windowed --name LPG --icon assets/lpg.ico --version-file packaging/windows-version.txt --collect-binaries pygame --collect-data pygame --add-data "assets/music:assets/music" run.py
 if ($LASTEXITCODE -ne 0) { throw "Could not build LPG." }
 $folder = Join-Path $PWD "dist\LPG"
 $exe = Join-Path $folder "LPG.exe"
 if (-not (Test-Path $exe)) { throw "Executable missing." }
 $meta = (Get-Item $exe).VersionInfo
-if ($meta.CompanyName -ne "Nah086" -or $meta.ProductVersion -ne "0.1.0") { throw "Invalid author metadata." }
+if ($meta.CompanyName -ne "Nah086" -or $meta.ProductVersion -ne "0.2.0") { throw "Invalid author metadata." }
 $reportDir=if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
 $report=Join-Path $reportDir "lpg-selftest.txt"
 $previews=Join-Path $PWD "dist\previews"

@@ -9,6 +9,14 @@ En un circuito de arenas donde el Pulso convierte la voluntad en energía, cuatr
 Descarga la versión portátil desde **Releases**. Descomprime completamente la carpeta del ZIP y ejecuta **LPG.exe**. Conserva `_internal` junto al ejecutable. No necesitas instalar Python ni descargar nada adicional para jugar.
 El ejecutable no dispone de firma digital de editor; la publicación incluye un SHA-256 para comprobar la integridad.
 
+## Novedades 0.2.0
+
+- Rediseño de los cuatro combatientes con detalles, siluetas, armaduras y retratos propios.
+- Cuatro pistas instrumentales originales inspiradas en el heavy metal: riffs saturados, bajo y batería sintetizados localmente. Música distinta para menú y cada arena.
+- Ventanas de diálogo al iniciar y terminar cada encuentro: rivalidades específicas, humor negro ficticio y guiños a la cuarta pared. También hay diálogos de espejo.
+- **Enter / A** completa y avanza el texto; **Esc / B** omite el diálogo. **M** silencia música y efectos.
+- El motor de combate original de 60 Hz se mantiene.
+
 ## Modos de juego
 
 - **Desafío VS CPU**, con dificultad fácil, normal y difícil.
@@ -41,7 +49,7 @@ Arenas: Distrito Nébula, Santuario de Ceniza y Andén Boreal.
 | Pulso | H | L | B |
 | Dash | R | U | RB |
 
-Enter confirma, Escape retrocede o pausa, P pausa, F11 cambia pantalla completa y M silencia los efectos. La asignación de botones de mandos depende del controlador y del sistema; siempre se puede jugar con el teclado.
+Enter confirma, Escape retrocede o pausa, P pausa, F11 cambia pantalla completa y M silencia la música y los efectos. La asignación de botones de mandos depende del controlador y del sistema; siempre se puede jugar con el teclado.
 
 ## Desarrollo
 
@@ -52,6 +60,7 @@ git clone https://github.com/Edwar-Nah086/LPG.git
 cd LPG
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m lpg.metal --output assets/music
 .\.venv\Scripts\python.exe run.py
 ```
 
@@ -59,9 +68,10 @@ El motor de combate funciona a 60 Hz y no depende del renderizado.
 
 ```powershell
 python -m unittest discover -s tests -v
+python -m lpg.metal --output assets/music
 python run.py --self-test
 ```
 
-GitHub Actions compila y ejecuta el juego empaquetado con un display virtual, recorre los menús, dibuja las arenas y verifica el combate antes de publicar. El código no usa servicios de red ni incluye telemetría. Esta es la primera versión jugable; el multijugador es local, no en línea.
+GitHub Actions compila y ejecuta el juego empaquetado con un display virtual, recorre los menús, dibuja las arenas y verifica el combate antes de publicar. El código no usa servicios de red ni incluye telemetría. El multijugador es local, no en línea.
 
-**Nah086 · LPG 0.1.0**
+**Nah086 · LPG 0.2.0**

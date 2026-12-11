@@ -5,12 +5,15 @@ import math
 import os
 import random
 import struct
+import sys
+from pathlib import Path
 from array import array
 import pygame
 
 from . import __version__, __author__
 from .combat import WIDTH, HEIGHT, FLOOR, FIGHTERS, Fighter, Input, Match, CPU
-from .art import STAGES, make_stage, stage_ambient, fighter_surface, draw_fighter, shade
+from .art import STAGES, make_stage, stage_ambient, fighter_surface, draw_fighter, shade, portrait
+from .dialogue import opening, closing
 
 WHITE=(239,244,255); MUTED=(162,177,207); DARK=(12,17,31); PANEL=(22,29,49)
 LINE=(57,72,109); ACCENT=(101,236,225); GOLD=(255,204,102); RED=(255,99,119)
@@ -23,6 +26,9 @@ class Sound:
     def __init__(self):
         self.sounds={}
         self.muted=False
+        self.track=None
+        self.music_started=False
+        self.music_dir=Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[1]))/'assets'/'music'
         try:
             rate,fmt,channels=pygame.mixer.get_init() or (0,0,0)
             if not rate:return
@@ -40,6 +46,22 @@ class Sound:
         except (pygame.error,ValueError):self.sounds={}
     def play(self,key):
         if not self.muted and key in self.sounds:self.sounds[key].play()
+    def toggle(self):
+        self.muted=not self.muted
+        try:pygame.mixer.music.set_volume(0.0 if self.muted else .64)
+        except pygame.error:pass
+    def music(self,key):
+        if key==self.track:return self.music_started
+        self.track=key;self.music_started=False
+        path=self.music_dir/(key+".wav")
+        if not pygame.mixer.get_init() or not path.is_file():return False
+        try:
+            pygame.mixer.music.load(str(path))
+            pygame.mixer.music.set_volume(0.0 if self.muted else .64)
+            pygame.mixer.music.play(-1,fade_ms=180)
+            self.music_started=True
+        except pygame.error:pass
+        return self.music_started
 
 class Controller:
     def __init__(self):
@@ -88,6 +110,10 @@ class Game:
         self.state="menu";self.mode="cpu";self.difficulty=1;self.choices=[0,1];self.cursor=0
         self.select_player=0;self.stage=0;self.match=None;self.ai=CPU(1);self.alive=True;self.paused=False
         self.ticks=0;self.particles=[];self.shake=0;self.buttons=[];self.fullscreen=False
+        self.dialogue=[];self.dialogue_index=0;self.dialogue_reveal=0;self.dialogue_kind=""
+        self.outro_started=False
+        self.portraits={(spec.key,facing):portrait(spec,facing,(142,160)) for spec in FIGHTERS for facing in (-1,1)}
+        self.sound.music("menu")
     def font(self,size,bold=False):
         k=(size,bold)
         if k not in self.fonts:
@@ -117,11 +143,13 @@ class Game:
         pygame.draw.line(self.s,LINE,(32,117),(928,117),1)
     def footer(self,left="← → / Enter   ·   Esc volver"):
         self.text(left,32,514,13,MUTED)
-        self.text(f"NAH086  /  V{__version__}   ·   M sonido",928,514,12,MUTED,anchor="topright")
+        self.text(f"NAH086  /  V{__version__}   ·   M audio",928,514,12,MUTED,anchor="topright")
     def start_selection(self,mode):
         self.mode=mode;self.state="select";self.select_player=0;self.cursor=self.choices[0];self.sound.play("select")
     def confirm(self):
         self.sound.play("select")
+        if self.state=="fight" and self.dialogue:
+            self.next_dialogue();return
         if self.state=="menu":
             if self.cursor==0:self.start_selection("cpu")
             elif self.cursor==1:self.start_selection("local")
@@ -149,15 +177,42 @@ class Game:
         elif self.state=="stage":self.state="select";self.select_player=1;self.cursor=self.choices[1]
         elif self.state=="controls":self.state="menu";self.cursor=0
         elif self.state=="fight":
-            if self.match.phase=="match_over":self.state="menu";self.cursor=0
+            if self.dialogue:self.skip_dialogue()
+            elif self.match.phase=="match_over":self.state="menu";self.cursor=0
             else:self.paused=not self.paused;self.cursor=0
     def change_cursor(self,direction):
+        if self.state=="fight" and self.dialogue:return
         count={"menu":4,"select":len(FIGHTERS),"stage":len(STAGES),"controls":1,"fight":2}[self.state]
         if self.state=="fight" and not self.paused and self.match.phase!="match_over":return
         self.cursor=(self.cursor+direction)%count;self.sound.play("select")
     def new_match(self):
         self.match=Match(*self.choices);self.ai=CPU(self.difficulty)
         self.particles=[];self.controls.previous=[{},{}];self.paused=False;self.cursor=0;self.state="fight"
+        self.outro_started=False
+        a,b=(f.spec.key for f in self.match.fighters)
+        self.set_dialogue("intro",opening(a,b))
+        self.sound.music(("nebula","ash","boreal")[self.stage])
+    def set_dialogue(self,kind,lines):
+        self.dialogue_kind=kind
+        self.dialogue=list(lines)
+        self.dialogue_index=0
+        self.dialogue_reveal=0
+        self.buttons=[]
+    def next_dialogue(self):
+        if not self.dialogue:return
+        line=self.dialogue[self.dialogue_index]
+        if self.dialogue_reveal<len(line.text):
+            self.dialogue_reveal=len(line.text)
+            return
+        self.dialogue_index+=1
+        self.dialogue_reveal=0
+        if self.dialogue_index>=len(self.dialogue):self.skip_dialogue()
+    def skip_dialogue(self):
+        self.dialogue=[]
+        self.dialogue_index=0
+        self.dialogue_reveal=0
+        self.cursor=0
+        self.buttons=[]
     def logical_pos(self,pos):
         w,h=self.window.get_size();factor=min(w/WIDTH,h/HEIGHT)
         return ((pos[0]-(w-WIDTH*factor)/2)/factor,(pos[1]-(h-HEIGHT*factor)/2)/factor)
@@ -165,12 +220,15 @@ class Game:
         if ev.type==pygame.QUIT:self.alive=False;return
         if ev.type in (pygame.JOYDEVICEADDED,pygame.JOYDEVICEREMOVED):self.controls.refresh()
         if ev.type==pygame.KEYDOWN:
-            if ev.key==pygame.K_m:self.sound.muted=not self.sound.muted;return
+            if ev.key==pygame.K_m:self.sound.toggle();return
             if ev.key==pygame.K_F11:
                 self.fullscreen=not self.fullscreen
                 self.window=pygame.display.set_mode((0,0),pygame.FULLSCREEN) if self.fullscreen else pygame.display.set_mode((1200,675),pygame.RESIZABLE)
                 return
             if ev.key==pygame.K_ESCAPE:self.back();return
+            if self.state=="fight" and self.dialogue:
+                if ev.key in (pygame.K_RETURN,pygame.K_SPACE):self.confirm()
+                return
             if self.state=="fight" and not self.paused and self.match.phase!="match_over":
                 if ev.key==pygame.K_p:self.back()
                 return
@@ -178,6 +236,10 @@ class Game:
             elif ev.key in (pygame.K_RIGHT,pygame.K_DOWN,pygame.K_d,pygame.K_s):self.change_cursor(1)
             elif ev.key in (pygame.K_RETURN,pygame.K_SPACE):self.confirm()
         elif ev.type==pygame.JOYBUTTONDOWN:
+            if self.state=="fight" and self.dialogue:
+                if ev.button==0:self.confirm()
+                elif ev.button==1:self.back()
+                return
             if self.state=="fight" and not self.paused and self.match.phase!="match_over":
                 if ev.button in (7,9):self.back()
             elif ev.button==0:self.confirm()
@@ -204,6 +266,10 @@ class Game:
         self.sound.play(ev.kind)
     def update(self):
         self.ticks+=1
+        self.sound.music(("nebula","ash","boreal")[self.stage] if self.state=="fight" else "menu")
+        if self.state=="fight" and self.dialogue:
+            self.dialogue_reveal=min(len(self.dialogue[self.dialogue_index].text),self.dialogue_reveal+2)
+            return
         if self.state=="fight" and not self.paused:
             if self.match.phase!="match_over":
                 a=self.controls.get(0)
@@ -211,6 +277,10 @@ class Game:
                 for ev in self.match.step(a,b):
                     if ev.kind in {"hit","block","pulse","dash"}:self.spawn(ev)
                     elif ev.kind=="round":self.sound.play("round")
+            if self.match.phase=="match_over" and not self.outro_started:
+                self.outro_started=True
+                a,b=(f.spec.key for f in self.match.fighters)
+                self.set_dialogue("outro",closing(a,b,self.match.winner,self.match.round_number))
             self.shake=max(0,self.shake-1)
             for p in self.particles:
                 p[0]+=p[2];p[1]+=p[3];p[3]+=.12;p[4]-=1
@@ -255,7 +325,7 @@ class Game:
             self.text("VELOCIDAD",x+11,y+273,10,MUTED,True)
             pygame.draw.rect(self.s,LINE,(x+11,y+288,w-22,6),border_radius=3)
             pygame.draw.rect(self.s,spec.color,(x+11,y+288,int((w-22)*spec.speed/5.7),6),border_radius=3)
-            self.text("PULSO · "+("A distancia" if spec.moves["special"].projectile else "Cuerpo a cuerpo"),x+11,y+305,10,WHITE)
+            self.text("PULSO · "+spec.moves["special"].name,x+11,y+305,10,WHITE)
             if self.select_player==1 and i==self.choices[0]:self.text("P1",x+w-17,y+15,13,GOLD,True,anchor="topright")
             self.buttons.append((rect,i,None))
         self.footer()
@@ -318,6 +388,9 @@ class Game:
             pygame.draw.line(self.s,color,(int(x),int(y)),(int(x-vx*2),int(y-vy*2)),2)
         self.hud()
         m=self.match
+        if self.dialogue:
+            self.draw_dialogue()
+            return
         if m.phase=="intro":
             message=f"RONDA {m.round_number}" if m.phase_ticks>40 else "¡DUELO!"
             self.draw_banner(message,GOLD if m.phase_ticks>40 else ACCENT)
@@ -335,6 +408,47 @@ class Game:
             self.overlay(DARK,207);self.text("DUELO EN PAUSA",480,130,44,WHITE,True,"midtop")
             self.button("CONTINUAR","Volver al combate",320,230,320,67,0,self.cursor==0)
             self.button("MENÚ PRINCIPAL","Salir de esta partida",320,308,320,67,1,self.cursor==1)
+    def wrap_dialogue(self,text,max_width,font_size=19):
+        lines=[];current=""
+        for word in text.split():
+            candidate=word if not current else current+" "+word
+            if self.font(font_size).size(candidate)[0]>max_width and current:
+                lines.append(current);current=word
+            else:current=candidate
+        if current:lines.append(current)
+        return lines
+    def draw_dialogue(self):
+        self.overlay(DARK,126)
+        line=self.dialogue[self.dialogue_index]
+        speaker=self.match.fighters[line.speaker].spec
+        phase="ANTES DEL DUELO" if self.dialogue_kind=="intro" else "VEREDICTO FINAL"
+        box=pygame.Rect(24,316,912,207)
+        pygame.draw.rect(self.s,(9,14,28),box,border_radius=10)
+        pygame.draw.rect(self.s,speaker.light_color,box,2,border_radius=10)
+        pygame.draw.rect(self.s,speaker.color,(27,319,906,4),border_radius=3)
+        # Both original portrait windows; inactive portrait is visibly muted.
+        for index,x in enumerate((36,782)):
+            fighter=self.match.fighters[index]
+            active=index==line.speaker
+            pic=self.portraits[(fighter.spec.key,1 if index==0 else -1)].copy()
+            if not active:
+                dim=pygame.Surface(pic.get_size(),pygame.SRCALPHA);dim.fill((10,15,27,129));pic.blit(dim,(0,0))
+            self.s.blit(pic,(x,334))
+            pygame.draw.rect(self.s,fighter.spec.light_color if active else LINE,(x,334,142,160),3 if active else 1)
+            self.text("P1" if index==0 else ("CPU" if self.mode=="cpu" else "P2"),x+71,497,11,WHITE if active else MUTED,True,"midtop")
+        self.text(phase+"   /   "+f"{self.dialogue_index+1:02d}/{len(self.dialogue):02d}",194,334,11,MUTED,True)
+        self.text(speaker.name,193,355,26,speaker.light_color,True)
+        pygame.draw.line(self.s,LINE,(194,392),(766,392),1)
+        count=self.dialogue_reveal
+        for i,part in enumerate(self.wrap_dialogue(line.text,554,19)):
+            if count<=0:break
+            self.text(part[:count],195,406+i*23,19,WHITE)
+            count-=len(part)+1
+        hint="Enter / A  ·  "+("Siguiente" if self.dialogue_reveal>=len(line.text) else "Completar texto")
+        self.text(hint,195,497,12,GOLD,True)
+        self.text("Esc / B  ·  Omitir",766,497,12,MUTED,anchor="topright")
+        # Clicking the dialogue panel is the accessible mouse equivalent of Enter.
+        self.buttons=[(box,0,self.next_dialogue)]
     def draw_banner(self,label,color):
         strip=pygame.Surface((WIDTH,92),pygame.SRCALPHA);strip.fill((12,19,33,186));self.s.blit(strip,(0,185))
         self.text(label,480,196,51,color,True,"midtop")
@@ -351,7 +465,7 @@ class Game:
         for i,(a,b,c,d) in enumerate(entries):
             y=165+i*41;pygame.draw.rect(self.s,PANEL if i%2==0 else (30,39,61),(32,y,896,35),border_radius=4)
             self.text(a,41,y+7,15,WHITE,True);self.text(b,340,y+7,15,WHITE);self.text(c,506,y+7,15,WHITE);self.text(d,676,y+7,15,WHITE)
-        self.text("Esc / P pausa  ·  F11 pantalla completa  ·  M silenciar efectos",33,468,14,GOLD)
+        self.text("Esc / P pausa  ·  F11 pantalla completa  ·  M silenciar audio",33,468,14,GOLD)
         self.footer("Enter / Esc volver")
     def render(self):
         self.buttons=[]
