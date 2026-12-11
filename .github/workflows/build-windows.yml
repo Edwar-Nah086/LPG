@@ -1,0 +1,64 @@
+name: LPG - Windows portable
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**.py'
+      - requirements.txt
+      - assets/**
+      - packaging/**
+      - .github/workflows/build-windows.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Build and test game
+        shell: pwsh
+        run: ./packaging/build-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LPG-Windows-x64
+          path: |
+            dist/LPG-Windows-x64.zip
+            dist/SHA256SUMS.txt
+            dist/previews/LPG-Menu.png
+            dist/previews/LPG-Combate.png
+          if-no-files-found: error
+          retention-days: 30
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: LPG-Windows-x64
+          path: package
+      - name: Publish first playable version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          if gh release view v0.1.0 >/dev/null 2>&1; then
+            echo "v0.1.0 already exists. Preserving the published version."
+          else
+            gh release create v0.1.0 package/LPG-Windows-x64.zip package/SHA256SUMS.txt package/previews/LPG-Menu.png package/previews/LPG-Combate.png --target "$HEAD_SHA" --title "LPG 0.1.0 - Liga del Pulso" --notes "Original arcade fighting game. Four fighters, three arenas, CPU and local versus. Extract the full ZIP and launch LPG.exe. Windows x64, no Python installation required. Author: Nah086. Unsigned executable. The included previews are captured from the tested game renderer."
+          fi
