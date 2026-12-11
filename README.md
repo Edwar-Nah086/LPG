@@ -1,0 +1,67 @@
+# LPG · Liga del Pulso
+
+**Juego de lucha 2D arcade original — desarrollado por Nah086.**
+
+En un circuito de arenas donde el Pulso convierte la voluntad en energía, cuatro luchadores distintos compiten por el dominio de la Liga. Este proyecto es una creación independiente: sus luchadores, escenarios, gráficos, textos, técnicas y efectos son propios del juego.
+
+## Jugar en Windows
+
+Descarga la versión portátil desde **Releases**. Descomprime completamente la carpeta del ZIP y ejecuta **LPG.exe**. Conserva `_internal` junto al ejecutable. No necesitas instalar Python ni descargar nada adicional para jugar.
+El ejecutable no dispone de firma digital de editor; la publicación incluye un SHA-256 para comprobar la integridad.
+
+## Modos de juego
+
+- **Desafío VS CPU**, con dificultad fácil, normal y difícil.
+- **Versus local**, dos jugadores en el mismo equipo.
+- Selección de cuatro luchadores y tres arenas.
+- Rondas de 60 segundos; gana quien consigue dos victorias.
+- Ataque rápido, golpe fuerte, salto, guardia, desplazamiento rápido y técnicas de Pulso. Los especiales consumen energía; los impactos recuperan Pulso.
+- Pausa, revancha, pantalla completa y efectos sonoros originales sintetizados por código.
+
+## Combatientes
+
+| Luchador | Estilo |
+| --- | --- |
+| Zaira Volt | Velocidad y descarga rápida de alcance medio |
+| Bront Ferrum | Resistencia elevada y fuertes golpes cuerpo a cuerpo |
+| Nox Vela | Ágil, con proyectil de sombra |
+| Iria Prisma | Equilibrio, alcance y proyección de energía |
+
+Arenas: Distrito Nébula, Santuario de Ceniza y Andén Boreal.
+
+## Controles
+
+| Acción | Jugador 1 | Jugador 2 | Mando típico Xbox |
+| --- | --- | --- | --- |
+| Mover | A / D | Flechas izquierda/derecha | Stick o cruceta |
+| Saltar | W | Flecha arriba | A |
+| Guardia | S | Flecha abajo | LB |
+| Golpe rápido | F | J | X |
+| Golpe fuerte | G | K | Y |
+| Pulso | H | L | B |
+| Dash | R | U | RB |
+
+Enter confirma, Escape retrocede o pausa, P pausa, F11 cambia pantalla completa y M silencia los efectos. La asignación de botones de mandos depende del controlador y del sistema; siempre se puede jugar con el teclado.
+
+## Desarrollo
+
+Python 3.11 o 3.12, pygame-ce y renderizado procedimental con geometría propia, sin sprites ni canciones de otros juegos.
+
+```powershell
+git clone https://github.com/Edwar-Nah086/LPG.git
+cd LPG
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe run.py
+```
+
+El motor de combate funciona a 60 Hz y no depende del renderizado.
+
+```powershell
+python -m unittest discover -s tests -v
+python run.py --self-test
+```
+
+GitHub Actions compila y ejecuta el juego empaquetado con un display virtual, recorre los menús, dibuja las arenas y verifica el combate antes de publicar. El código no usa servicios de red ni incluye telemetría. Esta es la primera versión jugable; el multijugador es local, no en línea.
+
+**Nah086 · LPG 0.1.0**
