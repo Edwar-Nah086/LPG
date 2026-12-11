@@ -4,6 +4,8 @@ import random
 import pygame
 from .combat import WIDTH, HEIGHT, FLOOR, FIGHTERS
 
+SPRITE_W, SPRITE_H, ANCHOR_X, ANCHOR_Y = 340, 280, 170, 246
+
 STAGES = [
     ("DISTRITO NÉBULA", "Metrópolis después de medianoche", (15,19,43), (64,42,108), (71,214,244), (255,87,138)),
     ("SANTUARIO DE CENIZA", "Ruinas bajo una puesta de sol imposible", (47,24,46), (160,74,52), (255,174,75), (248,226,163)),
@@ -149,46 +151,105 @@ def fighter_surface(f, tick=0, scale=1.0):
     """Paint an articulated original fighter; motion uses distinct combat poses."""
     spec=f.spec; c=spec.color; light=spec.light_color; dark=spec.dark_color; skin=spec.skin
     body=spec.build
-    spr=pygame.Surface((260,223),pygame.SRCALPHA)
-    cx,cy=130,199
-    age=f.age+tick
+    spr=pygame.Surface((SPRITE_W,SPRITE_H),pygame.SRCALPHA)
+    cx,cy=ANCHOR_X,ANCHOR_Y
+    age=tick
     state=f.state
-    idle=math.sin(age*.1)*2
-    stride=math.sin(age*.28)*18 if state=="walk" else 0
-    lean=0; crouch=0
-    hand_front=(28,-83); hand_back=(-26,-83)
-    foot_front=(24,0); foot_back=(-22,0)
+    idle=math.sin(age*.14)*3
+    stride=math.sin(age*.32)*24 if state=="walk" else 0
+    lean={"volt":5,"iron":2,"shade":-4,"prism":1}[spec.key]
+    crouch=math.sin(age*.14)*2
+    hand_front=(34,-87+idle); hand_back=(-18,-104-idle)
+    foot_front=(24,0); foot_back=(-24,0)
+    if spec.key=="iron":
+        hand_front=(34,-83+idle);hand_back=(-30,-87-idle);foot_back=(-29,0)
+    elif spec.key=="shade":
+        hand_front=(39,-94+idle);hand_back=(-32,-75-idle);foot_front=(29,0)
+    elif spec.key=="prism":
+        hand_front=(37,-102+idle);hand_back=(-24,-91-idle);foot_front=(27,0)
     if state=="walk":
-        foot_front=(24+stride,-max(0,math.sin(age*.28))*5);foot_back=(-22-stride,-max(0,-math.sin(age*.28))*5)
-        hand_front=(26-stride*.45,-85);hand_back=(-27+stride*.45,-82)
+        crouch=abs(math.sin(age*.32))*4
+        lean=10
+        foot_front=(24+stride,-max(0,math.sin(age*.32))*12);foot_back=(-24-stride,-max(0,-math.sin(age*.32))*12)
+        hand_front=(29-stride*.65,-89);hand_back=(-29+stride*.65,-87)
     elif state=="jump":
-        foot_front=(31,-12);foot_back=(-24,-28);hand_front=(38,-98);hand_back=(-32,-108)
-        crouch=5
+        foot_front=(34,-18);foot_back=(-28,-38);hand_front=(43,-113);hand_back=(-36,-125)
+        crouch=8;lean=8
     elif state=="guard":
-        crouch=10;hand_front=(40,-111);hand_back=(32,-84);lean=-6
+        crouch=14;hand_front=(43,-120);hand_back=(36,-94);lean=-9
     elif state=="dash":
-        lean=18;foot_front=(31,-2);foot_back=(-34,-2);hand_front=(35,-75);hand_back=(-35,-94)
+        lean=27;foot_front=(39,-5);foot_back=(-47,-4);hand_front=(45,-78);hand_back=(-49,-94)
+        crouch=12
     elif state=="hit":
-        lean=-17;hand_front=(26,-78);hand_back=(-43,-102);foot_front=(24,0);foot_back=(-23,0)
+        lean=-23;hand_front=(29,-77);hand_back=(-46,-112);foot_front=(26,0);foot_back=(-24,0)
     elif state=="attack" and f.move:
         m=f.move
         progress=f.attack_tick
-        active=(m.startup<=progress<m.startup+m.active)
-        p=min(1,progress/max(1,m.startup)) if progress<m.startup+m.active else max(0,1-(progress-m.startup-m.active)/max(1,m.recovery))
+        active=m.startup<=progress<m.startup+m.active
+        wind=min(1,progress/max(1,m.startup))
+        p=math.sin(wind*math.pi/2) if progress<m.startup+m.active else max(0,1-(progress-m.startup-m.active)/max(1,m.recovery))
+        coil=math.sin(wind*math.pi) if progress<m.startup else 0
         if f.move_key=="light":
-            lean=6*p;hand_front=(28+59*p,-84+2*p);hand_back=(-24,-92)
-        elif f.move_key=="heavy":
-            lean=-6*p;hand_back=(-34,-99);hand_front=(34,-108)
-            foot_front=(24+73*p,-76*p)
+            lean=13*p-8*coil;hand_front=(34+55*p-20*coil,-91);hand_back=(-24,-101)
+        elif f.move_key in ("heavy","kick"):
+            lean=-16*p;hand_back=(-42,-111);hand_front=(38,-111)
+            foot_front=(24+(69 if f.move_key=="heavy" else 90)*p,-(73 if f.move_key=="heavy" else 85)*p)
+            foot_back=(-25,0);crouch=4*coil
+        elif f.move_key=="sweep":
+            crouch=35*p;lean=-21*p
+            foot_front=(24+90*p,-14*p);foot_back=(-32,0);hand_front=(41,-74);hand_back=(-42,-42)
+        elif f.move_key=="upper":
+            crouch=17*coil;lean=15*p
+            hand_front=(28+32*p,-83-80*p);hand_back=(-30,-94)
+            foot_front=(38*p+15,0);foot_back=(-27,0)
+        elif f.move_key=="air":
+            lean=24*p;crouch=12
+            foot_front=(24+65*p,-49*p);foot_back=(-28,-25)
+            hand_front=(38,-101);hand_back=(-43,-121)
+        elif f.move_key=="ultimate":
+            crouch=15*coil;lean=24*p-17*coil
+            if spec.key=="iron":
+                hand_front=(28+72*p,-58-48*coil);hand_back=(-25+48*p,-72-55*coil);foot_front=(44,0);foot_back=(-45,0)
+            elif spec.key=="shade":
+                hand_front=(34+60*p,-108);hand_back=(-38,-132);foot_front=(35,0);foot_back=(-38,0)
+            elif spec.key=="prism":
+                hand_front=(34+58*p,-105);hand_back=(4+57*p,-124);foot_front=(35,0);foot_back=(-35,0)
+            else:
+                hand_front=(32+86*p,-102);hand_back=(-36,-114);foot_front=(51,0);foot_back=(-48,0)
         else:
-            lean=10*p;hand_front=(30+47*p,-91);hand_back=(12+31*p,-105)
-            foot_front=(27,0);foot_back=(-29,0)
-            if active:
-                pygame.draw.circle(spr,(*light,95),(cx+int(67*p),cy-88),26,3)
-    hip=(lean*.45,-65+crouch)
+            lean=18*p-12*coil;hand_front=(31+53*p,-93);hand_back=(12+31*p,-111)
+            foot_front=(31,0);foot_back=(-32,0)
+    hip=(lean*.42,-65+crouch)
     shoulder=(lean,-116+crouch+idle)
     head=(lean+2,-146+crouch+idle)
-    def pt(xy):return (int(cx+xy[0]),int(cy+xy[1]))
+    # Stretch anatomy, not the bitmap: long legs and torso, smaller heads,
+    # different silhouette ratios. Costume shapes follow the articulated joints.
+    leg_scale={"volt":1.34,"iron":1.40,"shade":1.44,"prism":1.38}[spec.key]
+    torso_scale={"volt":1.24,"iron":1.27,"shade":1.25,"prism":1.26}[spec.key]
+    def pt(xy):
+        x,y=xy
+        yy=y*leg_scale if y>=-65 else -65*leg_scale+(y+65)*torso_scale
+        return (int(cx+x),int(cy+yy))
+    # Charge aura and attack slashes. Current frame follows the actual move timing.
+    if state=="attack" and f.move:
+        m=f.move; t=f.attack_tick
+        power=f.move_key in ("special","ultimate")
+        if power:
+            center=pt((lean+20,-93))
+            for n in range(3):
+                rr=int((23+n*12)*(0.75+0.4*p))
+                pygame.draw.circle(spr,(*light, max(30,145-n*35)),center,rr,2)
+            if f.move_key=="ultimate":
+                for n in range(10):
+                    a=n*math.tau/10+age*.055
+                    rr=48+math.sin(age*.16+n)*8
+                    pygame.draw.line(spr,(*light,180),(center[0]+math.cos(a)*rr,center[1]+math.sin(a)*rr),(center[0]+math.cos(a)*(rr+17),center[1]+math.sin(a)*(rr+17)),3)
+        if active and f.move_key in ("heavy","kick","sweep","upper","air","ultimate"):
+            radius=min(145,m.reach)
+            yy=pt((0,-m.height/1.32))[1]
+            rect=pygame.Rect(cx+4,yy-42,radius+4,84)
+            pygame.draw.arc(spr,(*light,170),rect,-1.15,1.15,5)
+            pygame.draw.arc(spr,(*c,110),rect.inflate(14,17),-1.3,1.3,3)
     # Individual silhouettes: braided voltage courier, furnace armour, layered
     # funeral cloak, and ceremonial solar armour.
     if spec.key=="volt":
@@ -350,6 +411,24 @@ def fighter_surface(f, tick=0, scale=1.0):
             poly(spr,[(hx-9,hy-11),(hx-1,hy-19),(hx+9,hy-11),(hx+3,hy-5)],(255,234,161),width=1)
             pygame.draw.circle(spr,(255,248,189),(hx-1,hy-11),2)
     arm(hand_front,False)
+    # Accent filigree, secondary armour plates and cloth seam details.
+    hx,hy=pt(hip)
+    pygame.draw.line(spr,shade(light,.72),(hx-11,hy-1),(hx-11,hy+12),1)
+    pygame.draw.line(spr,shade(light,.72),(hx+11,hy-1),(hx+11,hy+12),1)
+    if spec.key=="volt":
+        for k in range(3):
+            pygame.draw.line(spr,shade(light,.9),pt((sx-16,sy+8+k*6)),pt((sx-9,sy+8+k*6)),1)
+        pygame.draw.circle(spr,light,pt((sx+15,sy+5)),3)
+    elif spec.key=="iron":
+        for k in range(3):
+            pygame.draw.line(spr,shade(light,.75),pt((sx-14,sy+27+k*4)),pt((sx+14,sy+27+k*4)),1)
+        pygame.draw.circle(spr,light,pt((sx,sy+20)),4)
+    elif spec.key=="shade":
+        for k in range(4):
+            pygame.draw.line(spr,shade(light,.78),pt((-39,-85+k*11)),pt((-42,-81+k*11+math.sin(age*.12)*4)),1)
+    else:
+        for k in range(3):
+            pygame.draw.line(spr,shade(light,.85),pt((sx-13,sy+29+k*4)),pt((sx+13,sy+29+k*4)),1)
     if f.flash and f.flash%2==1:
         tint=pygame.Surface(spr.get_size(),pygame.SRCALPHA);tint.fill((255,255,255,85))
         # brighten only nontransparent sprite pixels
@@ -367,7 +446,11 @@ def draw_fighter(s,f,tick):
     if f.state=="ko":
         s.blit(spr,(int(f.x-spr.get_width()/2),int(FLOOR-spr.get_height()/2-17)))
     else:
-        s.blit(spr,(int(f.x-130),int(f.y-199)))
+        if f.state=="dash" or (f.state=="attack" and f.move_key=="ultimate"):
+            for n in (3,2,1):
+                ghost=spr.copy();ghost.set_alpha(20+n*12)
+                s.blit(ghost,(int(f.x-ANCHOR_X-f.facing*n*15),int(f.y-ANCHOR_Y)))
+        s.blit(spr,(int(f.x-ANCHOR_X),int(f.y-ANCHOR_Y)))
 
 def portrait(spec, facing=1, size=(148,164), tick=0):
     """Unique close-up for character selection and spoken-dialogue windows."""
@@ -383,7 +466,7 @@ def portrait(spec, facing=1, size=(148,164), tick=0):
     pygame.draw.circle(out,shade(spec.color,.82),(w//2,h//2-5),int(min(w,h)*.40),2)
     spr=fighter_surface(Fighter(spec,0,facing),tick)
     # The head and upper torso are centred in the original articulated sprite.
-    crop=spr.subsurface(pygame.Rect(70,15,120,150))
+    crop=spr.subsurface(pygame.Rect(101,18,138,158))
     result=pygame.transform.smoothscale(crop,(int(w*1.08),int(h*1.16)))
     out.blit(result,((w-result.get_width())//2,-4))
     pygame.draw.rect(out,spec.light_color,(0,0,w,h),2)

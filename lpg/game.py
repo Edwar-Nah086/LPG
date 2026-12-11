@@ -2,24 +2,23 @@
 from __future__ import annotations
 
 import math
-import os
 import random
-import struct
 import sys
 from pathlib import Path
-from array import array
 import pygame
 
 from . import __version__, __author__
 from .combat import WIDTH, HEIGHT, FLOOR, FIGHTERS, Fighter, Input, Match, CPU
-from .art import STAGES, make_stage, stage_ambient, fighter_surface, draw_fighter, shade, portrait
+from .art import STAGES, make_stage, stage_ambient, fighter_surface, draw_fighter, shade, portrait, ANCHOR_X, ANCHOR_Y
 from .dialogue import opening, closing
+from .lore import WORLD, BIOS, ARENAS
+from .sfx import synth, KEYS
 
 WHITE=(239,244,255); MUTED=(162,177,207); DARK=(12,17,31); PANEL=(22,29,49)
 LINE=(57,72,109); ACCENT=(101,236,225); GOLD=(255,204,102); RED=(255,99,119)
 CONTROLS = [
-    dict(left=pygame.K_a,right=pygame.K_d,jump=pygame.K_w,guard=pygame.K_s,light=pygame.K_f,heavy=pygame.K_g,special=pygame.K_h,dash=pygame.K_r),
-    dict(left=pygame.K_LEFT,right=pygame.K_RIGHT,jump=pygame.K_UP,guard=pygame.K_DOWN,light=pygame.K_j,heavy=pygame.K_k,special=pygame.K_l,dash=pygame.K_u),
+    dict(left=pygame.K_a,right=pygame.K_d,jump=pygame.K_w,guard=pygame.K_s,light=pygame.K_f,heavy=pygame.K_g,special=pygame.K_h,dash=pygame.K_r,kick=pygame.K_c,sweep=pygame.K_v,upper=pygame.K_b,ultimate=pygame.K_t),
+    dict(left=pygame.K_LEFT,right=pygame.K_RIGHT,jump=pygame.K_UP,guard=pygame.K_DOWN,light=pygame.K_j,heavy=pygame.K_k,special=pygame.K_l,dash=pygame.K_u,kick=pygame.K_COMMA,sweep=pygame.K_PERIOD,upper=pygame.K_SLASH,ultimate=pygame.K_i),
 ]
 
 class Sound:
@@ -32,20 +31,20 @@ class Sound:
         try:
             rate,fmt,channels=pygame.mixer.get_init() or (0,0,0)
             if not rate:return
-            for key,freq,duration in [("hit",145,.09),("block",415,.055),("pulse",520,.16),("select",690,.05),("round",210,.32),("dash",280,.045)]:
-                samples=array("h")
-                rng=random.Random(77+freq)
-                for n in range(int(rate*duration)):
-                    t=n/rate
-                    env=max(0,1-t/duration)**2
-                    tone=math.sin(2*math.pi*(freq*t-100*t*t))
-                    noise=rng.uniform(-1,1)*(.55 if key=="hit" else .12)
-                    val=int(11500*env*(tone*.52+noise))
-                    samples.extend([val]*channels)
-                self.sounds[key]=pygame.mixer.Sound(buffer=samples.tobytes())
+            pygame.mixer.set_num_channels(16)
+            for key in ("impact","impact_heavy","impact_ultimate","block","pulse","select","round","dash"):
+                self.sounds[key]=pygame.mixer.Sound(buffer=synth(key,rate=rate,channels=channels).tobytes())
+                self.sounds[key].set_volume(.75 if key.startswith("impact") else .55)
+            for spec in FIGHTERS:
+                for key in KEYS:
+                    sound=pygame.mixer.Sound(buffer=synth(key,spec.key,rate,channels).tobytes())
+                    sound.set_volume(.86 if key=="ultimate" else .63)
+                    self.sounds[(spec.key,key)]=sound
         except (pygame.error,ValueError):self.sounds={}
     def play(self,key):
         if not self.muted and key in self.sounds:self.sounds[key].play()
+    def attack(self,character,key):
+        self.play((character,key))
     def toggle(self):
         self.muted=not self.muted
         try:pygame.mixer.music.set_volume(0.0 if self.muted else .64)
@@ -81,9 +80,13 @@ class Controller:
             def btn(n):return p.get_button(n) if n<p.get_numbuttons() else False
             axis=p.get_axis(0) if p.get_numaxes()>0 else 0
             hat=p.get_hat(0) if p.get_numhats() else (0,0)
+            lb=btn(4);rb=btn(5);x=btn(2);y=btn(3);b=btn(1)
+            low=lb or hat[1]<0
             return dict(left=axis<-.35 or hat[0]<0,right=axis>.35 or hat[0]>0,
-                        jump=btn(0) or hat[1]>0,guard=btn(4) or hat[1]<0,
-                        light=btn(2),heavy=btn(3),special=btn(1),dash=btn(5))
+                        jump=btn(0) or hat[1]>0,guard=low,
+                        light=x and not (low or rb),heavy=y and not low,special=b and not rb,
+                        dash=rb and not (x or b),kick=rb and x and not low,
+                        sweep=low and x,upper=low and y,ultimate=rb and b)
         except pygame.error:return {}
     def get(self,index):
         keys=pygame.key.get_pressed()
@@ -91,7 +94,9 @@ class Controller:
         active={key:bool(keys[value]) or bool(pad.get(key)) for key,value in CONTROLS[index].items()}
         old=self.previous[index];self.previous[index]=active
         edge=lambda k:active[k] and not old.get(k,False)
-        return Input(int(active["right"])-int(active["left"]),edge("jump"),active["guard"],edge("light"),edge("heavy"),edge("special"),edge("dash"))
+        return Input(move=int(active["right"])-int(active["left"]),jump=edge("jump"),guard=active["guard"],
+                     light=edge("light"),heavy=edge("heavy"),special=edge("special"),dash=edge("dash"),
+                     kick=edge("kick"),sweep=edge("sweep"),upper=edge("upper"),ultimate=edge("ultimate"))
 
 class Game:
     def __init__(self,test=False):
@@ -112,6 +117,8 @@ class Game:
         self.ticks=0;self.particles=[];self.shake=0;self.buttons=[];self.fullscreen=False
         self.dialogue=[];self.dialogue_index=0;self.dialogue_reveal=0;self.dialogue_kind=""
         self.outro_started=False
+        self.ultimate_fx=None
+        self.story_pages=list(WORLD)+[(spec.name+" · "+BIOS[spec.key][0],BIOS[spec.key][1]) for spec in FIGHTERS]+list(ARENAS)
         self.portraits={(spec.key,facing):portrait(spec,facing,(142,160)) for spec in FIGHTERS for facing in (-1,1)}
         self.sound.music("menu")
     def font(self,size,bold=False):
@@ -154,7 +161,8 @@ class Game:
             if self.cursor==0:self.start_selection("cpu")
             elif self.cursor==1:self.start_selection("local")
             elif self.cursor==2:self.difficulty=(self.difficulty+1)%3
-            else:self.state="controls";self.cursor=0
+            elif self.cursor==3:self.state="controls";self.cursor=0
+            else:self.state="lore";self.cursor=0
         elif self.state=="select":
             self.choices[self.select_player]=self.cursor
             if self.select_player==0:
@@ -163,6 +171,7 @@ class Game:
         elif self.state=="stage":
             self.stage=self.cursor;self.new_match()
         elif self.state=="controls":self.state="menu";self.cursor=0
+        elif self.state=="lore":self.cursor=(self.cursor+1)%len(self.story_pages)
         elif self.state=="fight" and self.match.phase=="match_over":
             if self.cursor==0:self.new_match()
             else:self.state="menu";self.cursor=0
@@ -175,19 +184,19 @@ class Game:
             if self.select_player==1:self.select_player=0;self.cursor=self.choices[0]
             else:self.state="menu";self.cursor=0
         elif self.state=="stage":self.state="select";self.select_player=1;self.cursor=self.choices[1]
-        elif self.state=="controls":self.state="menu";self.cursor=0
+        elif self.state in ("controls","lore"):self.state="menu";self.cursor=0
         elif self.state=="fight":
             if self.dialogue:self.skip_dialogue()
             elif self.match.phase=="match_over":self.state="menu";self.cursor=0
             else:self.paused=not self.paused;self.cursor=0
     def change_cursor(self,direction):
         if self.state=="fight" and self.dialogue:return
-        count={"menu":4,"select":len(FIGHTERS),"stage":len(STAGES),"controls":1,"fight":2}[self.state]
+        count={"menu":5,"select":len(FIGHTERS),"stage":len(STAGES),"controls":1,"lore":len(self.story_pages),"fight":2}[self.state]
         if self.state=="fight" and not self.paused and self.match.phase!="match_over":return
         self.cursor=(self.cursor+direction)%count;self.sound.play("select")
     def new_match(self):
         self.match=Match(*self.choices);self.ai=CPU(self.difficulty)
-        self.particles=[];self.controls.previous=[{},{}];self.paused=False;self.cursor=0;self.state="fight"
+        self.particles=[];self.ultimate_fx=None;self.shake=0;self.controls.previous=[{},{}];self.paused=False;self.cursor=0;self.state="fight"
         self.outro_started=False
         a,b=(f.spec.key for f in self.match.fighters)
         self.set_dialogue("intro",opening(a,b))
@@ -257,13 +266,24 @@ class Game:
                     break
     def spawn(self,ev):
         rng=random.Random(self.ticks+int(ev.x)*13+ev.owner)
-        count=18 if ev.kind=="hit" else 9 if ev.kind=="block" else 12
+        count=42 if ev.move_key=="ultimate" else 26 if ev.move_key in ("heavy","kick","upper","sweep") else 18 if ev.kind=="hit" else 9 if ev.kind=="block" else 12
         for i in range(count):
             angle=rng.uniform(0,math.tau);speed=rng.uniform(1.7,6.5)
             self.particles.append([ev.x,ev.y,math.cos(angle)*speed,math.sin(angle)*speed,rng.randint(9,27),ev.color])
         self.particles=self.particles[-240:]
-        self.shake=5 if ev.kind=="hit" else 2
-        self.sound.play(ev.kind)
+        if ev.kind=="attack":
+            spec=self.match.fighters[ev.owner].spec
+            self.sound.attack(spec.key,ev.move_key)
+            if ev.move_key=="ultimate":
+                self.ultimate_fx=[ev.owner,ev.x,ev.y,65,False]
+            return
+        if ev.kind=="hit":
+            self.shake=12 if ev.move_key=="ultimate" else 6 if ev.move_key in ("heavy","kick","upper","sweep") else 4
+            self.sound.play("impact_ultimate" if ev.move_key=="ultimate" else "impact_heavy" if ev.move_key in ("heavy","kick","upper","sweep","special") else "impact")
+            if ev.move_key=="ultimate":self.ultimate_fx=[ev.owner,ev.x,ev.y,38,True]
+        else:
+            self.shake=max(self.shake,2)
+            self.sound.play(ev.kind)
     def update(self):
         self.ticks+=1
         self.sound.music(("nebula","ash","boreal")[self.stage] if self.state=="fight" else "menu")
@@ -275,31 +295,37 @@ class Game:
                 a=self.controls.get(0)
                 b=self.controls.get(1) if self.mode=="local" else self.ai.play(self.match)
                 for ev in self.match.step(a,b):
-                    if ev.kind in {"hit","block","pulse","dash"}:self.spawn(ev)
+                    if ev.kind in {"attack","hit","block","pulse","dash"}:self.spawn(ev)
                     elif ev.kind=="round":self.sound.play("round")
             if self.match.phase=="match_over" and not self.outro_started:
                 self.outro_started=True
                 a,b=(f.spec.key for f in self.match.fighters)
                 self.set_dialogue("outro",closing(a,b,self.match.winner,self.match.round_number))
             self.shake=max(0,self.shake-1)
+            if self.ultimate_fx:
+                if not self.ultimate_fx[4] and self.match.fighters[self.ultimate_fx[0]].move_key!="ultimate" and not any(p.owner==self.ultimate_fx[0] and p.move.style=="ultimate" for p in self.match.projectiles):
+                    self.ultimate_fx[3]=0
+                self.ultimate_fx[3]-=1
+                if self.ultimate_fx[3]<=0:self.ultimate_fx=None
             for p in self.particles:
                 p[0]+=p[2];p[1]+=p[3];p[3]+=.12;p[4]-=1
             self.particles=[p for p in self.particles if p[4]>0]
     def render_menu(self):
         self.backdrop(0,105)
         # Oversized original fighter silhouettes beside the title.
-        for i,idx,x in [(0,0,760),(1,2,887)]:
+        for i,idx,x in [(0,0,723),(1,2,855)]:
             preview=Fighter(FIGHTERS[idx],x,-1)
-            spr=fighter_surface(preview,self.ticks,2.35-i*.3)
-            self.s.blit(spr,(int(x-spr.get_width()/2),int(465-spr.get_height()*.9)))
-        self.text("ARCADIA / CIRCUITO 01",35,33,14,ACCENT,True)
+            scale=1.62-i*.16
+            spr=fighter_surface(preview,self.ticks,scale)
+            self.s.blit(spr,(int(x-spr.get_width()/2),int(465-ANCHOR_Y*scale)))
+        self.text("ARCADIA / CIRCUITO 01 · FRACTURA",35,33,14,ACCENT,True)
         self.text("LPG",32,43,97,WHITE,True)
         self.text("LIGA DEL PULSO",40,146,26,GOLD,True)
         self.text("Domina el ritmo. Rompe la guardia.",42,180,15,MUTED)
         labels=[("DESAFÍO VS CPU","Combate contra un rival automático"),("VERSUS LOCAL","Dos jugadores en el mismo equipo"),
-                ("CPU · "+("FÁCIL","NORMAL","DIFÍCIL")[self.difficulty],"Cambiar dificultad del rival"),("CONTROLES","Teclado y mandos")]
-        for i,(a,b) in enumerate(labels):self.button(a,b,40,220+67*i,367,59,i,i==self.cursor)
-        self.text("4 LUCHADORES · 3 ARENAS",928,484,12,GOLD,True,anchor="topright")
+                ("CPU · "+("FÁCIL","NORMAL","DIFÍCIL")[self.difficulty],"Cambiar dificultad del rival"),("CONTROLES","Teclado y mandos"),("ARCHIVOS DE ARCADIA","Historia, luchadores y arenas")]
+        for i,(a,b) in enumerate(labels):self.button(a,b,40,207+59*i,394,54,i,i==self.cursor)
+        self.text("4 LUCHADORES · 32 TÉCNICAS",928,484,12,GOLD,True,anchor="topright")
         self.footer("↑ ↓ Seleccionar · Enter confirmar · F11 pantalla completa")
     def render_select(self):
         self.backdrop((self.select_player+1)%3,178)
@@ -313,9 +339,9 @@ class Game:
             pygame.draw.rect(self.s,shade(spec.color,.7),(x+7,y+7,w-14,175),border_radius=6)
             for n in range(7):
                 pygame.draw.line(self.s,shade(spec.color,.9),(x+9+n*31,y+9),(x+9+n*25,y+181),1)
-            preview=Fighter(spec,0,1);spr=fighter_surface(preview,self.ticks,.96)
+            preview=Fighter(spec,0,1);spr=fighter_surface(preview,self.ticks,.68)
             clip=self.s.get_clip();self.s.set_clip(pygame.Rect(x+7,y+7,w-14,175))
-            self.s.blit(spr,(x+w//2-spr.get_width()//2,y+6));self.s.set_clip(clip)
+            self.s.blit(spr,(x+w//2-spr.get_width()//2,y+12));self.s.set_clip(clip)
             self.text(f"0{i+1}",x+16,y+15,12,WHITE,True)
             self.text(spec.name,x+11,y+191,19,WHITE,True)
             self.text(spec.title,x+11,y+217,13,spec.light_color)
@@ -325,7 +351,7 @@ class Game:
             self.text("VELOCIDAD",x+11,y+273,10,MUTED,True)
             pygame.draw.rect(self.s,LINE,(x+11,y+288,w-22,6),border_radius=3)
             pygame.draw.rect(self.s,spec.color,(x+11,y+288,int((w-22)*spec.speed/5.7),6),border_radius=3)
-            self.text("PULSO · "+spec.moves["special"].name,x+11,y+305,10,WHITE)
+            self.text("FINAL · "+spec.moves["ultimate"].name,x+11,y+306,10,GOLD,True)
             if self.select_player==1 and i==self.choices[0]:self.text("P1",x+w-17,y+15,13,GOLD,True,anchor="topright")
             self.buttons.append((rect,i,None))
         self.footer()
@@ -364,7 +390,10 @@ class Game:
             amount=int(meterw*f.pulse/100)
             if amount:pygame.draw.rect(self.s,GOLD if f.pulse>=f.spec.moves["special"].cost else f.spec.color,(meter_x if i==0 else meter_x+meterw-amount,meter_y,amount,12),border_radius=3)
             for cut in range(1,4):pygame.draw.line(self.s,DARK,(meter_x+cut*meterw/4,meter_y),(meter_x+cut*meterw/4,meter_y+12),2)
-            self.text("PULSO  "+str(int(f.pulse))+"%",meter_x if i==0 else meter_x+meterw,478,12,GOLD if f.pulse>=f.spec.moves["special"].cost else MUTED,True,"topleft" if i==0 else "topright")
+            label="¡FINAL LISTO!  •  100%" if f.pulse>=100 else "PULSO  "+str(int(f.pulse))+"%"
+            self.text(label,meter_x if i==0 else meter_x+meterw,478,12,GOLD if f.pulse>=f.spec.moves["special"].cost else MUTED,True,"topleft" if i==0 else "topright")
+            if f.state=="attack" and f.move:
+                self.text(f.move.name,30 if i==0 else 930,111,14,f.spec.light_color,True,"topleft" if i==0 else "topright")
             for j in range(self.match.rounds_to_win):
                 xx=(left+9+j*17) if i==0 else (left+w-9-j*17)
                 pygame.draw.circle(self.s,GOLD if j<f.wins else LINE,(xx,93),6)
@@ -379,13 +408,19 @@ class Game:
         self.s.blit(self.backgrounds[self.stage],(0,0));stage_ambient(self.s,self.stage,self.ticks)
         for f in self.match.fighters:draw_fighter(self.s,f,self.ticks)
         for p in self.match.projectiles:
-            radius=13+int(math.sin(self.ticks*.3)*3)
+            radius=(24 if p.move.style=="ultimate" else 13)+int(math.sin(self.ticks*.3)*3)
             pygame.draw.circle(self.s,shade(p.color,.4),(int(p.x),int(p.y)),radius+7)
             pygame.draw.circle(self.s,p.color,(int(p.x),int(p.y)),radius)
             pygame.draw.circle(self.s,WHITE,(int(p.x),int(p.y)),5)
             pygame.draw.line(self.s,shade(p.color,.6),(p.x-p.vx*4,p.y),(p.x,p.y),5)
         for x,y,vx,vy,life,color in self.particles:
             pygame.draw.line(self.s,color,(int(x),int(y)),(int(x-vx*2),int(y-vy*2)),2)
+        if self.shake and not self.dialogue:
+            world=self.s.copy()
+            dx=int(math.sin(self.ticks*2.7)*min(7,self.shake));dy=int(math.cos(self.ticks*2.1)*min(4,self.shake))
+            self.s.blit(world,(dx,dy))
+        if self.ultimate_fx and not self.dialogue:
+            self.draw_ultimate()
         self.hud()
         m=self.match
         if self.dialogue:
@@ -402,12 +437,54 @@ class Game:
             winner=m.fighters[m.winner];self.text("CAMPEÓN DE LA ARENA",480,72,17,ACCENT,True,"midtop")
             self.text(winner.spec.name,480,119,48,WHITE,True,"midtop")
             self.text(f"{m.fighters[0].wins}  —  {m.fighters[1].wins}",480,190,35,GOLD,True,"midtop")
-            self.button("REVANCHA","Jugar otra pelea",320,280,320,65,0,self.cursor==0)
-            self.button("MENÚ PRINCIPAL","Volver a la selección",320,358,320,65,1,self.cursor==1)
+            for n,part in enumerate(self.wrap_dialogue(BIOS[winner.spec.key][2],720,16)):
+                self.text(part,480,241+n*22,16,MUTED,anchor="midtop")
+            self.button("REVANCHA","Jugar otra pelea",320,322,320,65,0,self.cursor==0)
+            self.button("MENÚ PRINCIPAL","Volver a la selección",320,400,320,65,1,self.cursor==1)
         if self.paused:
             self.overlay(DARK,207);self.text("DUELO EN PAUSA",480,130,44,WHITE,True,"midtop")
             self.button("CONTINUAR","Volver al combate",320,230,320,67,0,self.cursor==0)
             self.button("MENÚ PRINCIPAL","Salir de esta partida",320,308,320,67,1,self.cursor==1)
+    def draw_ultimate(self):
+        owner,x,y,life,impact=self.ultimate_fx
+        spec=self.match.fighters[owner].spec
+        layer=pygame.Surface((WIDTH,HEIGHT),pygame.SRCALPHA)
+        if impact:
+            progress=1-life/38
+            for n in range(3):
+                rr=int(20+progress*(160+n*39))
+                pygame.draw.circle(layer,(*spec.light_color,max(0,int(150*(1-progress)))),(int(x),int(y)),rr,3+n)
+            for n in range(14):
+                angle=n*math.tau/14
+                r=40+progress*170
+                pygame.draw.line(layer,(*spec.light_color,int(180*(1-progress))),(x+math.cos(angle)*r,y+math.sin(angle)*r),(x+math.cos(angle)*(r+25),y+math.sin(angle)*(r+25)),3)
+        else:
+            f=self.match.fighters[owner]
+            x,y=f.x,f.y-112
+            alpha=min(100,life*4)
+            if spec.key=="volt":
+                rng=random.Random(self.ticks//2)
+                for n in range(5):
+                    pts=[(x,y)]
+                    for j in range(1,5):pts.append((x+f.facing*j*29,y+rng.randint(-86,60)))
+                    pygame.draw.lines(layer,(*spec.light_color,alpha+65),False,pts,3)
+            elif spec.key=="iron":
+                for n in range(4):
+                    rr=55+n*27+(self.ticks%11)*3
+                    pygame.draw.ellipse(layer,(*spec.light_color,alpha),(x-rr,y+102-rr*.18,rr*2,rr*.36),3)
+            elif spec.key=="shade":
+                for n in range(5):
+                    rr=65+n*21
+                    pygame.draw.arc(layer,(*spec.light_color,alpha),(x-rr,y-rr,2*rr,2*rr),self.ticks*.09+n,self.ticks*.09+n+2.6,4)
+            else:
+                for n in range(9):
+                    ang=n*math.tau/9+self.ticks*.035
+                    pygame.draw.line(layer,(*spec.light_color,alpha),(x+math.cos(ang)*30,y+math.sin(ang)*30),(x+math.cos(ang)*138,y+math.sin(ang)*138),4)
+        self.s.blit(layer,(0,0))
+        pygame.draw.rect(self.s,(14,20,36),(267,149,426,44),border_radius=6)
+        pygame.draw.rect(self.s,spec.light_color,(267,149,426,44),2,border_radius=6)
+        self.text(spec.moves["ultimate"].name,480,157,24,spec.light_color,True,"midtop")
+        if impact:self.text("IMPACTO DEFINITIVO",480,195,14,GOLD,True,"midtop")
     def wrap_dialogue(self,text,max_width,font_size=19):
         lines=[];current=""
         for word in text.split():
@@ -453,26 +530,61 @@ class Game:
         strip=pygame.Surface((WIDTH,92),pygame.SRCALPHA);strip.fill((12,19,33,186));self.s.blit(strip,(0,185))
         self.text(label,480,196,51,color,True,"midtop")
     def render_controls(self):
-        self.backdrop(1,185);self.topbar("Controles","Mantén la guardia; alterna ataques, conserva el Pulso y anticipa al rival.")
-        entries=[("Moverse","A / D","← / →","Stick o cruceta"),
+        self.backdrop(1,185);self.topbar("Controles","Ocho técnicas por luchador. La definitiva consume el 100% del Pulso.")
+        entries=[("Moverse","A / D","← / →","Stick / cruceta"),
                  ("Saltar","W","↑","A / cruz"),
                  ("Guardia","S","↓","LB / L1"),
                  ("Ataque rápido","F","J","X / cuadrado"),
                  ("Ataque fuerte","G","K","Y / triángulo"),
                  ("Técnica de Pulso","H","L","B / círculo"),
-                 ("Desplazamiento rápido","R","U","RB / R1")]
-        self.text("ACCIÓN",40,139,12,ACCENT,True);self.text("JUGADOR 1",339,139,12,ACCENT,True);self.text("JUGADOR 2",504,139,12,ACCENT,True);self.text("MANDO TIPO XBOX / PS",675,139,12,ACCENT,True)
+                 ("Desplazamiento","R","U","RB / R1"),
+                 ("Patada","C",",","RB + X"),
+                 ("Barrido","V",".","LB + X"),
+                 ("Ascendente","B","/","LB + Y"),
+                 ("Aéreo","F / G en salto","J / K en salto","X / Y en salto"),
+                 ("DEFINITIVA (100%)","T","I","RB + B")]
+        self.text("ACCIÓN",40,128,11,ACCENT,True);self.text("JUGADOR 1",339,128,11,ACCENT,True);self.text("JUGADOR 2",504,128,11,ACCENT,True);self.text("MANDO XBOX / PS",675,128,11,ACCENT,True)
         for i,(a,b,c,d) in enumerate(entries):
-            y=165+i*41;pygame.draw.rect(self.s,PANEL if i%2==0 else (30,39,61),(32,y,896,35),border_radius=4)
-            self.text(a,41,y+7,15,WHITE,True);self.text(b,340,y+7,15,WHITE);self.text(c,506,y+7,15,WHITE);self.text(d,676,y+7,15,WHITE)
-        self.text("Esc / P pausa  ·  F11 pantalla completa  ·  M silenciar audio",33,468,14,GOLD)
+            y=147+i*27;pygame.draw.rect(self.s,PANEL if i%2==0 else (30,39,61),(32,y,896,25),border_radius=3)
+            col=GOLD if i==len(entries)-1 else WHITE
+            self.text(a,41,y+4,13,col,True);self.text(b,340,y+4,13,col);self.text(c,506,y+4,13,col);self.text(d,676,y+4,13,col)
+        self.text("Esc / P pausa  ·  F11 pantalla completa  ·  M silenciar audio",33,475,14,GOLD)
         self.footer("Enter / Esc volver")
+    def render_lore(self):
+        self.backdrop(2,180);self.topbar("Archivos de Arcadia","Registro confidencial · Circuito 01 · Año 2174")
+        title,body=self.story_pages[self.cursor]
+        pygame.draw.rect(self.s,(15,24,41),(32,139,896,332),border_radius=10)
+        pygame.draw.rect(self.s,LINE,(32,139,896,332),1,border_radius=10)
+        self.text(f"EXPEDIENTE {self.cursor+1:02d} / {len(self.story_pages):02d}",50,157,12,GOLD,True)
+        for x,label,direction in ((815,"‹",-1),(865,"›",1)):
+            rect=pygame.Rect(x,151,40,29)
+            pygame.draw.rect(self.s,PANEL,rect,border_radius=4)
+            pygame.draw.rect(self.s,LINE,rect,1,border_radius=4)
+            self.text(label,x+20,149,25,GOLD,True,"midtop")
+            self.buttons.append((rect,self.cursor,lambda d=direction:self.change_cursor(d)))
+        self.text(title,50,184,24,WHITE,True)
+        if 3<=self.cursor<7:
+            spec=FIGHTERS[self.cursor-3]
+            pic=portrait(spec,1,(212,235),self.ticks)
+            self.s.blit(pic,(699,215))
+            width=620
+            self.text("TÉCNICA FINAL: "+spec.moves["ultimate"].name,50,424,14,spec.light_color,True)
+        elif self.cursor>=7:
+            self.s.blit(pygame.transform.smoothscale(self.backgrounds[self.cursor-7],(350,197)),(550,243))
+            width=470
+        else:
+            self.text("LPG // INFORME RESERVADO",50,432,14,ACCENT,True)
+            width=850
+        for n,line in enumerate(self.wrap_dialogue(body,width,19)):
+            self.text(line,50,230+n*27,19,MUTED)
+        self.footer("← → / Enter   ·   Esc volver")
     def render(self):
         self.buttons=[]
         if self.state=="menu":self.render_menu()
         elif self.state=="select":self.render_select()
         elif self.state=="stage":self.render_stage()
         elif self.state=="fight":self.render_fight()
+        elif self.state=="lore":self.render_lore()
         else:self.render_controls()
         w,h=self.window.get_size();factor=min(w/WIDTH,h/HEIGHT);dest=(max(1,int(WIDTH*factor)),max(1,int(HEIGHT*factor)))
         scaled=pygame.transform.smoothscale(self.s,dest)

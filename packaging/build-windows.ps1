@@ -14,7 +14,7 @@ $folder = Join-Path $PWD "dist\LPG"
 $exe = Join-Path $folder "LPG.exe"
 if (-not (Test-Path $exe)) { throw "Executable missing." }
 $meta = (Get-Item $exe).VersionInfo
-if ($meta.CompanyName -ne "Nah086" -or $meta.ProductVersion -ne "0.2.0") { throw "Invalid author metadata." }
+if ($meta.CompanyName -ne "Nah086" -or $meta.ProductVersion -ne "0.3.0") { throw "Invalid author metadata." }
 $reportDir=if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
 $report=Join-Path $reportDir "lpg-selftest.txt"
 $previews=Join-Path $PWD "dist\previews"

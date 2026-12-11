@@ -9,6 +9,15 @@ En un circuito de arenas donde el Pulso convierte la voluntad en energía, cuatr
 Descarga la versión portátil desde **Releases**. Descomprime completamente la carpeta del ZIP y ejecuta **LPG.exe**. Conserva `_internal` junto al ejecutable. No necesitas instalar Python ni descargar nada adicional para jugar.
 El ejecutable no dispone de firma digital de editor; la publicación incluye un SHA-256 para comprobar la integridad.
 
+## Novedades 0.3.0 — La Fractura
+
+- Cuatro combatientes de anatomía más alta y estilizada, piernas largas articuladas, poses de guardia, marcha, salto, barrido, patada, ataque ascendente y técnica definitiva; estelas, chispas y efectos propios de cada personaje.
+- 32 técnicas en total: ocho por luchador (rápida, fuerte, Pulso, patada, barrido, ascendente, aérea y definitiva).
+- Definitivas a 100% de Pulso: **Apagón Total**, **Juicio de la Forja**, **Eclipse Eterno** y **Sol del Último Día**. Consumirán la barra completa incluso si fallan. Pueden bloquearse y terminar una ronda por KO.
+- Cada técnica tiene sonido sintetizado original; golpes, bloqueos e impactos definitivos cuentan con efectos separados.
+- **Archivos de Arcadia**: diez páginas de historia, biografías y lugares. Desenlaces individuales al vencer y diálogos con la historia de la Fractura.
+- Se conservan las cuatro canciones heavy metal, la CPU, el versus local y los diálogos de inicio y victoria.
+
 ## Novedades 0.2.0
 
 - Rediseño de los cuatro combatientes con detalles, siluetas, armaduras y retratos propios.
@@ -23,7 +32,7 @@ El ejecutable no dispone de firma digital de editor; la publicación incluye un 
 - **Versus local**, dos jugadores en el mismo equipo.
 - Selección de cuatro luchadores y tres arenas.
 - Rondas de 60 segundos; gana quien consigue dos victorias.
-- Ataque rápido, golpe fuerte, salto, guardia, desplazamiento rápido y técnicas de Pulso. Los especiales consumen energía; los impactos recuperan Pulso.
+- Ataque rápido, golpe fuerte, patada, barrido, ascendente, ataque aéreo, Pulso y técnica definitiva. Los especiales consumen energía; los impactos recuperan Pulso.
 - Pausa, revancha, pantalla completa y efectos sonoros originales sintetizados por código.
 
 ## Combatientes
@@ -48,6 +57,11 @@ Arenas: Distrito Nébula, Santuario de Ceniza y Andén Boreal.
 | Golpe fuerte | G | K | Y |
 | Pulso | H | L | B |
 | Dash | R | U | RB |
+| Patada | C | , (coma) | RB + X |
+| Barrido | V | . (punto) | LB + X |
+| Ascendente | B | / (barra) | LB + Y |
+| Aéreo | F / G durante salto | J / K durante salto | X / Y durante salto |
+| Definitiva (100% Pulso) | T | I | RB + B |
 
 Enter confirma, Escape retrocede o pausa, P pausa, F11 cambia pantalla completa y M silencia la música y los efectos. La asignación de botones de mandos depende del controlador y del sistema; siempre se puede jugar con el teclado.
 
@@ -74,4 +88,4 @@ python run.py --self-test
 
 GitHub Actions compila y ejecuta el juego empaquetado con un display virtual, recorre los menús, dibuja las arenas y verifica el combate antes de publicar. El código no usa servicios de red ni incluye telemetría. El multijugador es local, no en línea.
 
-**Nah086 · LPG 0.2.0**
+**Nah086 · LPG 0.3.0**

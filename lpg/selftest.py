@@ -1,7 +1,8 @@
 """Run the actual game renderer and audio in a virtual SDL window."""
 from pathlib import Path
 from .combat import Match, CPU, Input, FIGHTERS
-from .art import STAGES
+from .art import STAGES, fighter_surface, ANCHOR_Y
+from .sfx import KEYS
 import pygame
 
 def run(preview_dir=None):
@@ -23,6 +24,14 @@ def run(preview_dir=None):
             if not g.sound.music(track):raise RuntimeError("Missing soundtrack: "+track)
         g.sound.music("menu")
         screenshot("LPG-Menu.png")
+        if not all((spec.key,key) in g.sound.sounds for spec in FIGHTERS for key in KEYS):
+            raise RuntimeError("Attack sounds missing")
+        g.sound.attack("volt","ultimate")
+        g.cursor=4;g.confirm();g.render()
+        if g.state!="lore" or len(g.story_pages)!=10:raise RuntimeError("Lore menu missing")
+        screenshot("LPG-Lore.png")
+        for _ in range(10):g.change_cursor(1);g.render()
+        g.back()
         g.cursor=0;g.confirm();g.render()
         if g.state!="select" or len(g.buttons)!=4:raise RuntimeError("Character selection failed")
         screenshot("LPG-Personajes.png")
@@ -50,8 +59,34 @@ def run(preview_dir=None):
                 g.match.fighters[0].x=420;g.match.fighters[1].x=490
                 g.match.fighters[0].pulse=100;g.match.fighters[1].pulse=100
                 for i2 in range(40):
-                    g.match.step(Input(special=i2==0),Input(guard=i2<9,heavy=i2==14))
+                    for ev in g.match.step(Input(special=i2==0),Input(guard=i2<9,heavy=i2==14)):
+                        if ev.kind!="round":g.spawn(ev)
                     if i2%5==0:g.render()
+            for key in KEYS:
+                g.new_match();g.skip_dialogue();g.match.phase="fight"
+                f,h=g.match.fighters;f.x=420;h.x=490;f.pulse=100
+                if key=="air":
+                    f.grounded=False;f.y-=45;f.vy=-1
+                    controls=Input(light=True)
+                else:controls=Input(**{key:True})
+                events=[]
+                for tick in range(f.spec.moves[key].total+18):
+                    frame=g.match.step(controls if tick==0 else Input(),Input())
+                    events.extend(frame)
+                    for ev in frame:
+                        if ev.kind!="round":g.spawn(ev)
+                    if tick%4==0:
+                        g.ticks+=4;g.render()
+                    if i==0 and key=="ultimate" and any(ev.kind=="hit" for ev in frame):
+                        g.render();screenshot("LPG-Definitiva.png")
+                if not any(ev.kind=="attack" and ev.move_key==key for ev in events):
+                    raise RuntimeError("Attack not executed: "+key)
+        for i in range(4):
+            g.choices=[i,(i+1)%4];g.new_match();g.skip_dialogue();g.match.phase="fight"
+            f=g.match.fighters[0]
+            for state in ("idle","walk","jump","guard","dash","hit","ko"):
+                f.state=state
+                g.render()
         g.paused=True;g.render();g.paused=False
         g.state="controls";g.render()
         m=Match(0,1);a=CPU(1,1);b=CPU(1,2)
@@ -64,5 +99,5 @@ def run(preview_dir=None):
             raise RuntimeError("Victory dialogue missing")
         g.next_dialogue();g.render();screenshot("LPG-Victoria.png")
         complete_dialogue();g.render()
-        return "PASS: 4 original fighter redesigns, 3 arenas, looped soundtrack x4, opening and closing dialogue, pause, results, CPU and SDL rendering."
+        return "PASS: 4 taller articulated fighters, 32 attacks with sound, 4 ultimate effects, 10 lore pages, 3 arenas, 4 metal tracks, dialogues, pause, results, CPU and SDL rendering."
     finally:pygame.quit()
